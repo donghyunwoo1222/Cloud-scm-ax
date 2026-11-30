@@ -38,6 +38,8 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: 라이브러리 설치
         run: python -m pip install -r requirements.txt
+      - name: 취약 라이브러리 점검(pip-audit)  # requirements.txt 의 고정 버전에 알려진 취약점이 있으면 실패
+        run: python -m pip install pip-audit==2.9.0 && python -m pip_audit -r requirements.txt
       - name: 린트(ruff)
         run: python -m ruff check .          # 규칙 위반이 있으면 여기서 실패
       - name: 테스트(pytest)
@@ -57,6 +59,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: 라이브러리 설치
         run: npm ci                          # package-lock.json 그대로 설치 (버전이 매번 같게)
+      - name: 취약 라이브러리 점검(npm audit)  # 운영 의존성만, 높음 이상 취약점이 있으면 실패
+        run: npm audit --omit=dev --audit-level=high
       - name: 린트(ESLint)
         run: npm run lint
       - name: 단위 테스트(node --test)

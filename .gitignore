@@ -33,3 +33,6 @@ yarn-error.log*
 .idea/
 .DS_Store
 Thumbs.db
+
+# ===== Claude 작업용 임시 폴더 =====
+.worktrees/
