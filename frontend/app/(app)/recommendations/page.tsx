@@ -189,19 +189,20 @@ function Recommendations({ productId }: { productId: number | null }) {
       {items.length === 0 ? <p style={S.empty}>{productId === null ? "지금 발주가 필요한 품목이 없습니다." : "선택한 품목은 현재 발주 추천 대상이 아닙니다."}</p> : (
         <div className="table-box">
           {/* 좁은 화면에서는 이 상자 안에서만 가로로 스크롤한다 */}
-          <table style={S.table}>
-            <thead>
-              <tr style={S.headRow}>
-                <th scope="col">선택</th>{/* 초안에 넣을 품목 선택 */}
-                <th scope="col" style={S.midCol}>품목</th>{/* 품목명과 근거 요약 */}
-                <th scope="col" style={S.midCol}>공급업체</th>{/* 공급업체명과 리드타임 */}
-                <th scope="col">상태</th>{/* 품절 위험과 발주 필요 */}
-                <th scope="col" className={styles.numericColumn} style={S.num}>가용재고</th>{/* 숫자 머리 칸도 오른쪽 정렬 */}
-                <th scope="col" className={styles.numericColumn} style={S.num}>재주문점</th>{/* 가용재고와 비교할 기준 */}
-                <th scope="col" className={styles.numericColumn} style={S.num}>발주 수량</th>{/* 서버 추천 수량과 입력값 */}
+          {/* 휴대폰에서는 CSS 가 같은 표를 카드로 바꾼다. 표 의미가 사라지지 않게 role 을 직접 달아 둔다 */}
+          <table style={S.table} className={styles.cards} role="table" aria-label="발주 추천 품목">
+            <thead role="rowgroup">
+              <tr style={S.headRow} role="row">
+                <th role="columnheader" scope="col">선택</th>{/* 초안에 넣을 품목 선택 */}
+                <th role="columnheader" scope="col" style={S.midCol}>품목</th>{/* 품목명과 근거 요약 */}
+                <th role="columnheader" scope="col" style={S.midCol}>공급업체</th>{/* 공급업체명과 리드타임 */}
+                <th role="columnheader" scope="col">상태</th>{/* 품절 위험과 발주 필요 */}
+                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>가용재고</th>{/* 숫자 머리 칸도 오른쪽 정렬 */}
+                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>재주문점</th>{/* 가용재고와 비교할 기준 */}
+                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>발주 수량</th>{/* 서버 추천 수량과 입력값 */}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {items.map((i) => {
                 const draft = drafts[i.product_id]; // 작성 중인 초안에 이미 들어 있는 품목인지 확인한다
                 const linkDraft = draft && !linkedDrafts.has(draft.id); // 같은 초안은 처음 보이는 곳에서만 연결한다
@@ -214,8 +215,8 @@ function Recommendations({ productId }: { productId: number | null }) {
                 const boxCount = Number(quantityOf(i)); // 보조 문구에는 입력한 발주단위 수를 재고 단위로 환산한다
                 return (
                   <Fragment key={i.product_id}>
-                    <tr style={S.row}>
-                      <td style={picked ? { ...S.selectedRow, ...S.selectedMark } : undefined}>
+                    <tr style={S.row} role="row" className={styles.mainRow}>
+                      <td role="cell" className={styles.pickCell} style={picked ? { ...S.selectedRow, ...S.selectedMark } : undefined}>
                         {/* 선택한 줄의 첫 칸에는 기존 파란 세로줄을 표시한다 */}
                         {draft ? (
                           <span className={styles.locked}>{/* 초안에 든 품목은 잠금 그림과 글자로 표시한다 */}
@@ -232,7 +233,7 @@ function Recommendations({ productId }: { productId: number | null }) {
                           </label>
                         )}
                       </td>
-                      <td style={cell}>
+                      <td role="cell" className={styles.itemCell} style={cell}>
                         {i.product_name}<span style={S.sub}>{skuWithOptions(i.product_sku, i)}</span>
                         {/* 접힌 상태에서도 서버가 준 두 숫자로 짧은 판단 근거를 보여 준다 */}
                         <button type="button" className={styles.evidenceToggle} aria-expanded={open} aria-controls={evidenceId}
@@ -241,16 +242,16 @@ function Recommendations({ productId }: { productId: number | null }) {
                           <span className={styles.evidenceAction}>{open ? "접기" : "자세히"}</span>
                         </button>
                       </td>
-                      <td style={cell}>{i.supplier_name}<span style={S.sub}>리드타임 {i.lead_time_days}일</span></td>
-                      <td style={{ ...S.nowrap, ...cell }}>
+                      <td role="cell" className={styles.supplierCell} data-label="공급업체" style={cell}>{i.supplier_name}<span style={S.sub}>리드타임 {i.lead_time_days}일</span></td>
+                      <td role="cell" className={styles.statusCell} style={{ ...S.nowrap, ...cell }}>
                         {/* 기존 표시 기준을 유지한다. 커버 일수가 리드타임 이하면 품절 위험이다 */}
                         {cover <= i.lead_time_days ? <StatusBadge kind="danger">품절 위험</StatusBadge> : <StatusBadge kind="info">발주 필요</StatusBadge>}
                         {draft && <span style={S.sub}>초안 작성 중 ({linkDraft ? <Link href={"/purchase-orders/" + draft.id}>{draft.po_number}</Link> : draft.po_number})</span>}
                         <ApprovedNote approved={i.approved} unit={i.unit} />{/* 이미 승인한 수량을 또 발주하지 않게 알린다 */}
                       </td>
-                      <td className={styles.numericColumn} style={{ ...S.num, ...S.key, ...cell }}>{quantityLabel(i.available, i.unit)}</td>{/* 서버의 가용재고 */}
-                      <td className={styles.numericColumn} style={{ ...S.num, ...S.key, ...cell }}>{fmt(i.reorder_point)}{i.unit}</td>{/* 서버의 재주문점 */}
-                      <td className={styles.numericColumn} style={{ ...S.num, ...cell }}>
+                      <td role="cell" className={`${styles.numericColumn} ${styles.availCell}`} data-label="가용재고" style={{ ...S.num, ...S.key, ...cell }}>{quantityLabel(i.available, i.unit)}</td>{/* 서버의 가용재고 */}
+                      <td role="cell" className={`${styles.numericColumn} ${styles.reorderCell}`} data-label="재주문점" style={{ ...S.num, ...S.key, ...cell }}>{fmt(i.reorder_point)}{i.unit}</td>{/* 서버의 재주문점 */}
+                      <td role="cell" className={`${styles.numericColumn} ${styles.qtyCell}`} data-label="발주 수량" style={{ ...S.num, ...cell }}>
                         {draft ? (
                           <>{/* 편집 칸 없이 서버에 저장된 초안 수량을 보여 준다 */}
                             <span className={styles.draftQuantity}>{/* 상태와 저장된 수량을 한 줄에서 읽는다 */}
@@ -276,8 +277,8 @@ function Recommendations({ productId }: { productId: number | null }) {
                       </td>
                     </tr>
                     {/* 펼친 품목 아래에만 구분되는 바탕의 근거 상자를 표시한다 */}
-                    <tr id={evidenceId} hidden={!open}>
-                      <td colSpan={7} style={cell}>
+                    <tr id={evidenceId} hidden={!open} role="row" className={styles.evidenceRow}>
+                      <td role="cell" colSpan={7} style={cell}>
                         <div className={styles.evidencePanel}>
                           <h3 className={styles.evidenceTitle}>추천 근거 · {i.product_name}</h3>{/* 어떤 품목의 근거인지 제목으로 표시한다 */}
                           <dl className={styles.evidenceFacts}>
@@ -316,14 +317,14 @@ function Recommendations({ productId }: { productId: number | null }) {
       {(productId === null || excluded.length > 0) && <h2 id="excluded" style={{ ...S.sectionTitle, scrollMarginTop: "calc(var(--app-bar-height) + var(--space-md))" }}>추천에서 제외된 품목</h2>}
       {excluded.length === 0 ? (productId === null && <p style={S.empty}>제외된 품목이 없습니다.</p>) : (
         <div className="table-box">
-        <table style={S.table}>
-          <thead><tr style={S.headRow}><th>품목</th><th>상태</th><th>제외 사유</th></tr></thead>
-          <tbody>
+        <table style={S.table} className={styles.cards} role="table" aria-label="추천에서 제외된 품목">
+          <thead role="rowgroup"><tr style={S.headRow} role="row"><th role="columnheader">품목</th><th role="columnheader">상태</th><th role="columnheader">제외 사유</th></tr></thead>
+          <tbody role="rowgroup">
             {excludedRows.map((e) => (
-              <tr key={e.product_id} style={S.row}>
-                <td>{e.product_name}<span style={S.sub}>{skuWithOptions(e.product_sku, e)}</span></td>
-                <td style={S.nowrap}>{e.stockout_suspected ? <StatusBadge kind="danger">품절 의심</StatusBadge> : <StatusBadge kind="unknown">판단 불가</StatusBadge>}</td>
-                <td>
+              <tr key={e.product_id} style={S.row} role="row" className={styles.excludedRow}>
+                <td role="cell" className={styles.itemCell}>{e.product_name}<span style={S.sub}>{skuWithOptions(e.product_sku, e)}</span></td>
+                <td role="cell" className={styles.statusCell} style={S.nowrap}>{e.stockout_suspected ? <StatusBadge kind="danger">품절 의심</StatusBadge> : <StatusBadge kind="unknown">판단 불가</StatusBadge>}</td>
+                <td role="cell" className={styles.reasonCell} data-label="제외 사유">
                   {e.message}{/* 제외 사유는 서버 문장을 그대로 보여 준다 */}
                   {e.stockout_suspected && <span style={S.sub}>
                     현재 {quantityLabel(e.current_stock, e.unit)}. 품절이라 판매가 멈췄을 수 있습니다. 판매 기록이 없어 추천 수량은 없으니 <Link href="/purchase-orders/new">발주서 작성</Link>에서 수량을 정하세요.

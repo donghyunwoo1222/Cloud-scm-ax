@@ -107,3 +107,39 @@
   max-inline-size: 90ch; /* 넓은 화면에서도 이유 문장이 지나치게 길어지지 않게 한다 */
   overflow-wrap: anywhere; /* 긴 문자열이 상자 폭을 늘리지 않게 한다 */
 }
+
+/* 휴대폰(730px 미만, #380): 같은 표를 CSS 만으로 카드로 바꾼다(체크·수량 입력이 한 벌이라 값이 어긋나지 않는다).
+   칸 이름은 data-label 에서 가져오고, 표 의미는 page.tsx 의 role 이 지킨다. 데스크톱 표는 그대로 */
+@media (max-width: 729px) {
+  .cards, .cards thead, .cards tbody { display: block; }
+  .cards { min-width: 0 !important; }
+  .cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 머리 줄은 보조기기용으로만 남긴다 */
+  .cards tr { display: grid; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-border); }
+  .cards td { display: block; min-width: 0; padding: 0 var(--space-xs); border: 0; text-align: left !important; white-space: normal !important; overflow-wrap: anywhere; vertical-align: baseline; }
+  .cards td span { white-space: normal !important; } /* 보조 글자·배지 줄이 카드 밖으로 넘치지 않게 */
+  .cards td:empty { display: none; } /* 비어 있는 값은 보이지 않는다 */
+  .cards td[data-label]::before { content: attr(data-label); display: block; color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 400; }
+  .cards td.pickCell { box-shadow: none !important; } /* 파란 세로줄은 카드 전체에 준다 */
+  .cards td { background: transparent !important; } /* 칸마다 칠하면 칸 사이가 비어 보여서 줄(카드) 전체에 칠한다 */
+  .mainRow:has(input[type="checkbox"]:checked), .mainRow:has(input[type="checkbox"]:checked) + .evidenceRow { background: var(--color-selected); }
+
+  /* 추천 카드: 선택 + 품목 / 상태 / 가용재고 · 재주문점 / 발주 수량 / 공급업체 */
+  .mainRow { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "pick item item" ". status status" ". avail reorder" ". qty qty" ". supplier supplier"; }
+  .mainRow:has(input[type="checkbox"]:checked) { box-shadow: inset 3px 0 0 var(--color-primary); }
+  .mainRow:has(+ .evidenceRow:not([hidden])) { border-bottom: 0; padding-bottom: 0; } /* 펼친 근거가 카드 아래에 이어진다 */
+  .pickCell { grid-area: pick; align-self: start; padding: 0; }
+  .itemCell { grid-area: item; font-weight: 600; }
+  .statusCell { grid-area: status; }
+  .availCell { grid-area: avail; }
+  .reorderCell { grid-area: reorder; }
+  .qtyCell { grid-area: qty; }
+  .supplierCell { grid-area: supplier; }
+  .evidenceRow { display: block; padding: var(--space-xs) 0 var(--space-sm); }
+  .evidenceRow[hidden] { display: none; } /* tr 의 display 가 hidden 속성을 덮지 않게 */
+  .evidenceRow td { padding: 0; }
+  .evidenceToggle { width: 100%; min-height: 44px; flex-wrap: wrap; justify-content: space-between; font-weight: 400; text-align: left; white-space: normal; } /* 터치 영역 44px, 요약은 줄바꿈 */
+
+  /* 제외 카드: 품목 | 상태 / 제외 사유 */
+  .excludedRow { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "item status" "reason reason"; }
+  .reasonCell { grid-area: reason; }
+}
