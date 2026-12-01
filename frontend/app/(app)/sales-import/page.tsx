@@ -7,6 +7,7 @@ import { isPreviewChanged, PREVIEW_CHANGED_NOTICE } from "../../lib/import-commi
 import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { FileDrop } from "../../lib/file-drop"; // 파일 올리기 칸 (끌어 놓기 포함)
 import { S } from "../../lib/styles"; // 공통 스타일
+import { ImportsBack } from "../../lib/imports-back"; // "← 가져오기" 돌아가기 링크 (#379)
 import { InfoTip } from "../../lib/tip"; // 보조 설명 말풍선
 
 // 판매 가져오기 (#154, 주소 /sales-import): 파일 → 열 지정 → 미리보기 → 반영.
@@ -188,6 +189,7 @@ export default function Page() {
 
   return (
     <section>
+      <ImportsBack />
       <h1>판매 가져오기</h1>
       <p style={S.hint}>
         쇼핑몰 주문 파일을 올려 판매 출고로 한 번에 기록합니다{" "}

@@ -7,6 +7,7 @@ import { isPreviewChanged, PREVIEW_CHANGED_NOTICE } from "../../lib/import-commi
 import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { FileDrop } from "../../lib/file-drop"; // 파일 올리기 칸 (끌어 놓기 포함)
 import { S } from "../../lib/styles"; // 공통 스타일
+import { ImportsBack } from "../../lib/imports-back"; // "← 가져오기" 돌아가기 링크 (#379)
 import { InfoTip } from "../../lib/tip"; // 보조 설명 말풍선
 
 // 품목·입고 가져오기 (#155, 주소 /receipt-import): 판매 가져오기와 같은 흐름(파일 → 열 지정 → 미리보기 → 반영).
@@ -173,6 +174,7 @@ export default function Page() {
 
   return (
     <section>
+      <ImportsBack />
       <h1>품목·입고 가져오기</h1>
       <p style={S.hint}>
         입고 목록 파일 하나로 새 품목 등록과 입고를 한 번에 합니다{" "}

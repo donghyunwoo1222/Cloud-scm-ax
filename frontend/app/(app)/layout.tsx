@@ -22,9 +22,7 @@ const MENU = [
     { href: "/products", label: "품목", icon: "M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7.5 7.5h.01" },
     { href: "/receipts", label: "입고 등록", icon: "M12 3v12M7 10l5 5 5-5M5 21h14" },
     { href: "/shipments", label: "출고 등록", icon: "M12 21V9M7 14l5-5 5 5M5 3h14" },
-    { href: "/sales-import", label: "판매 가져오기", icon: "M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9zM14 3v6h6M12 18v-6M9 14l3-3 3 3" },
-    { href: "/product-import", label: "품목 가져오기", icon: "M4 17v3h16v-3M12 4v12M7 11l5 5 5-5" },
-    { href: "/receipt-import", label: "품목·입고 가져오기", icon: "M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h12a2 2 0 002-2V9zM14 3v6h6M8 13h8M8 17h8" },
+    { href: "/imports", label: "가져오기", also: ["/sales-import", "/product-import", "/receipt-import"], icon: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }, // 판매·품목·품목·입고 가져오기를 한 화면(허브)으로 묶음. also: 허브에서 이동한 화면에서도 현재 메뉴로 표시 (#379)
   ] },
   { title: "구매 업무", links: [ // 발주 흐름: 추천 → 발주서 → 거래처
     { href: "/recommendations", label: "발주 추천", icon: "M9 18h6M10 22h4M12 2a7 7 0 00-4 12.7c.6.5 1 1.2 1 2.3h6c0-1.1.4-1.8 1-2.3A7 7 0 0012 2z" },
@@ -35,11 +33,16 @@ const MENU = [
   { title: "관리", adminOnly: true, links: [{ href: "/users", label: "사용자 관리", icon: "M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.9M16 3.1a4 4 0 010 7.8" }] }, // 관리자에게만 보이는 그룹
 ];
 
+// 지금 주소가 이 메뉴 항목의 화면인지 (also 에 적은 하위 화면 주소도 포함)
+function isCurrent(pathname: string, item: { href: string; also?: string[] }) {
+  return [item.href, ...(item.also ?? [])].some((h) => pathname === h || pathname.startsWith(`${h}/`));
+}
+
 // 지금 주소에 해당하는 메뉴 이름 (모바일 앱바에 "지금 어느 화면인지" 보여 준다). 없으면 서비스 이름
 function currentLabel(pathname: string) {
   for (const group of MENU) {
     for (const item of group.links) {
-      if (pathname === item.href || pathname.startsWith(`${item.href}/`)) return item.label; // 예) /purchase-orders/3 → "발주"
+      if (isCurrent(pathname, item)) return item.label; // 예) /purchase-orders/3 → "발주"
     }
   }
   return "Cloud SCM"; // 메뉴에 없는 주소
@@ -316,7 +319,7 @@ function SideNav({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate: () => 
           {/* 그룹 제목은 눈으로 보는 용도 (낭독기는 위의 aria-label 로 읽는다) */}
           {group.links.map((item) => (
             <Link key={item.href} href={item.href} onNavigate={onNavigate}
-              aria-current={pathname === item.href || pathname.startsWith(`${item.href}/`) ? "page" : undefined}>
+              aria-current={isCurrent(pathname, item) ? "page" : undefined}>
               <svg className="nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={item.icon} /></svg>
               {/* 아이콘은 글자를 돕는 장식이라 낭독기에서는 숨긴다 */}
               {item.label}
