@@ -17,6 +17,7 @@ import { InfoTip, Tip } from "../../lib/tip"; // 상태 이유·보조 설명 �
 import { quantityLabel } from "../../lib/po";
 import { shortageText, stockTone } from "../../lib/stock-text"; // 부족 안내 문장, 현재고 색 종류 // 입출고 이력에도 실제 단위를 붙인다.
 import { S, bodyRow } from "../../lib/styles"; // 화면 공통 스타일
+import styles from "./page.module.css"; // 휴대폰 카드의 칸 배치
 import { StockTrend } from "./stock-trend"; // 선택한 품목의 30일 마감 재고
 import { movementOptions, Options, optionSummary, skuWithOptions } from "../../lib/options"; // 품목 옵션 요약
 
@@ -225,25 +226,26 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
         )} />
       {stockReady && <ErrorText error={stock.error} />}{/* 현재 조건에서 난 오류만 보여준다. */}
       <div className="table-box">
-      <table style={S.table}>
-        <thead>
-          <tr style={S.headRow}><th>품목명</th><th>SKU</th><th style={S.num}>현재고</th><th style={S.num}>발주 진행 중</th><th style={S.num}>안전재고</th><th>상태</th></tr>
+      {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}
+      <table style={S.table} className="card-table" role="table" aria-label="재고 현황">
+        <thead role="rowgroup">
+          <tr style={S.headRow} role="row"><th role="columnheader">품목명</th><th role="columnheader">SKU</th><th role="columnheader" style={S.num}>현재고</th><th role="columnheader" style={S.num}>발주 진행 중</th><th role="columnheader" style={S.num}>안전재고</th><th role="columnheader">상태</th></tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {stockReady && !stock.error && stock.rows.map((s) => { // 현재 검색의 결과만 표에 그린다
             const selected = String(s.product_id) === productId; // 아래 추이와 이력이 열린 품목
             return (
-            <tr key={s.product_id} style={selected ? { ...bodyRow(s.is_active), ...S.selectedRow } : bodyRow(s.is_active)}>
-              <td style={selected ? S.selectedMark : undefined}>
+            <tr key={s.product_id} role="row" className={styles.stockRow} style={selected ? { ...bodyRow(s.is_active), ...S.selectedRow } : bodyRow(s.is_active)}>
+              <td role="cell" className={styles.nameCell} style={selected ? S.selectedMark : undefined}>
                 {/* 품목 이름을 누르면 아래 추이·이력이 열린다(다시 누르면 닫힘). 줄마다 버튼 칸을 두지 않는다 */}
                 <button ref={selected ? selectedHistoryButton : undefined} type="button" className="text-button" aria-expanded={selected}
                   aria-label={`${s.name} 추이·이력 ${selected ? "닫기" : "보기"}`} onClick={() => toggleHistory(s)}>{s.name}</button>{!s.is_active && " (비활성)"}
               </td>
-              <td style={S.nowrap}>{s.sku}{optionSummary(s) && <span style={S.sub}>{optionSummary(s)}</span>}</td>
-              <td style={S.num}><span className={`stock-${stockTone(s.status, s.current_stock)}`}>{s.current_stock} {s.unit}</span></td>
-              <td style={S.num}>{quantityLabel(s.in_transit, s.unit)}</td>
-              <td style={S.num}>{quantityLabel(s.safety_stock, s.unit)}</td>
-              <td>
+              <td role="cell" className={styles.skuCell} style={S.nowrap}>{s.sku}{optionSummary(s) && <span style={S.sub}>{optionSummary(s)}</span>}</td>
+              <td role="cell" className={styles.stockCell} data-label="현재고" style={S.num}><span className={`stock-${stockTone(s.status, s.current_stock)}`}>{s.current_stock} {s.unit}</span></td>
+              <td role="cell" className={styles.transitCell} data-label="발주 진행 중" style={S.num}>{quantityLabel(s.in_transit, s.unit)}</td>
+              <td role="cell" className={styles.safetyCell} data-label="안전재고" style={S.num}>{quantityLabel(s.safety_stock, s.unit)}</td>
+              <td role="cell" className={styles.statusCell}>
                 {/* 부족 = 가용재고(현재고 + 발주 진행 중) ≤ 재주문점. 이유는 표를 두껍게 하지 않게 말풍선으로 보인다. 비활성은 "-" */}
                 {s.status ? <Tip detail={s.status === "SHORTAGE" && s.reorder_point != null
                   ? `가용재고 ${quantityLabel(s.current_stock + s.in_transit, s.unit)} · 재주문점 ${quantityLabel(Math.round(s.reorder_point * 10) / 10, s.unit)}`

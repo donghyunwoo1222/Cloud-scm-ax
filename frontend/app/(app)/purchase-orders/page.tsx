@@ -12,6 +12,7 @@ import { seoulToday } from "../../lib/movement-form"; // 상세 화면과 같은
 import { chipFilter, closedTotal, isClosedWithRemainder, overdueDays, poListQuery, PurchaseOrder, remainingQuantity, STATUS_LABEL } from "../../lib/po"; // 상세와 같은 입고 잔량 기준
 import { PurchaseOrderStatusBadge, StatusBadge } from "../../lib/status-badge"; // 상세 화면과 같은 상태·납기 지연 배지
 import { S } from "../../lib/styles"; // 화면 공통 스타일
+import styles from "./page.module.css"; // 휴대폰 카드의 칸 배치
 
 type SupplierOption = { id: number; name: string }; // 거르기 선택 상자에 쓸 공급업체
 const RECEIPT_DUE_LABEL = { TODAY: "오늘", OVERDUE: "지연", NEXT_7_DAYS: "향후 7일", UNSCHEDULED: "납기 미정" };
@@ -132,23 +133,24 @@ function PurchaseOrdersBody({ status, receiptDue, taxMissing, setUrl }: { status
       <ErrorText error={list.error} />
 
       <div className="table-box">
-      <table style={S.table}>
-        <thead>
-          <tr style={S.headRow}><th>발주번호</th><th>공급업체</th><th>상태</th><th style={S.num}>품목 수</th><th style={S.num} scope="col">입고 남은 품목</th><th>약속 납기</th></tr>
+      {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}
+      <table style={S.table} className="card-table" role="table" aria-label="발주서 목록">
+        <thead role="rowgroup">
+          <tr style={S.headRow} role="row"><th role="columnheader">발주번호</th><th role="columnheader">공급업체</th><th role="columnheader">상태</th><th role="columnheader" style={S.num}>품목 수</th><th role="columnheader" style={S.num} scope="col">입고 남은 품목</th><th role="columnheader">약속 납기</th></tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {list.rows.map((o) => { // 각 발주서의 상태와 입고 현황을 한 줄에 표시한다
             const delay = overdueDays(o, today); // 상세와 같은 규칙으로 발주함 상태의 지연 일수를 구한다
             const showReceiptProgress = o.status === "ORDERED" || o.status === "RECEIVED"; // 발주함·입고 완료일 때 입고 현황을 표시한다
             const outstanding = showReceiptProgress ? o.items.filter((item) => remainingQuantity(item) > 0) : [];
             const partialCount = outstanding.filter((item) => item.received_quantity > 0).length; // 부분 입고 품목도 아직 받아야 한다
             return (
-              <tr key={o.id} style={S.row}>
-                <td style={S.nowrap}><Link href={"/purchase-orders/" + o.id}>{o.po_number}</Link></td>{/* 상세로 가는 링크는 발주번호에만 둔다 */}
-                <td>{o.supplier_name}</td>{/* 서버의 공급업체 이름 */}
-                <td style={S.nowrap}><PurchaseOrderStatusBadge status={o.status} />{isClosedWithRemainder(o) && <span style={S.sub}>(잔량 마감)</span>}</td>{/* 발주 상태를 글자와 아이콘으로 표시한다 */}
-                <td style={S.num}>{o.items.length}</td>{/* 품목 줄 수는 오른쪽 정렬한다 */}
-                <td style={S.num}>
+              <tr key={o.id} style={S.row} role="row" className={styles.poRow}>
+                <td role="cell" className={styles.numberCell} style={S.nowrap}><Link href={"/purchase-orders/" + o.id}>{o.po_number}</Link></td>{/* 상세로 가는 링크는 발주번호에만 둔다 */}
+                <td role="cell" className={styles.supplierCell} data-label="공급업체">{o.supplier_name}</td>{/* 서버의 공급업체 이름 */}
+                <td role="cell" className={styles.statusCell} style={S.nowrap}><PurchaseOrderStatusBadge status={o.status} />{isClosedWithRemainder(o) && <span style={S.sub}>(잔량 마감)</span>}</td>{/* 발주 상태를 글자와 아이콘으로 표시한다 */}
+                <td role="cell" className={styles.countCell} data-label="품목 수" style={S.num}>{o.items.length}</td>{/* 품목 줄 수는 오른쪽 정렬한다 */}
+                <td role="cell" className={styles.leftCell} data-label="입고 남은 품목" data-empty={showReceiptProgress ? undefined : ""} style={S.num}>{/* 입고 현황이 없는 상태는 카드에서 숨긴다 */}
                   {showReceiptProgress ? (
                     <>
                       {isClosedWithRemainder(o)
@@ -158,7 +160,7 @@ function PurchaseOrdersBody({ status, receiptDue, taxMissing, setUrl }: { status
                     </>
                   ) : "—"}
                 </td>
-                <td style={S.nowrap}>
+                <td role="cell" className={styles.dueCell} data-label="약속 납기" data-empty={o.supplier_due_date ?? o.due_date ? undefined : ""} style={S.nowrap}>
                   {o.supplier_due_date ?? o.due_date ?? "-"}{/* 회신 납기가 있으면 회신 날짜, 없으면 약속 납기 */}
                   {o.supplier_due_date && <span style={S.sub}>회신</span>}
                   {delay > 0 && <span style={S.sub}><StatusBadge kind="danger">납기 {delay.toLocaleString("ko-KR")}일 지연</StatusBadge></span>}{/* 납기 다음 날부터 글자와 아이콘으로 지연을 표시한다 */}

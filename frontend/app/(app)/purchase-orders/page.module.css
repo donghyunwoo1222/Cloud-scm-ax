@@ -1,0 +1,11 @@
+/* 발주 목록 카드(#380): 발주번호 | 상태 / 공급업체 | 약속 납기 / 품목 수 · 입고 남은 품목. 공통 규칙은 globals.css 의 .card-table */
+@media (max-width: 729px) {
+  .poRow { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "number status" "supplier due" "count left"; }
+  .numberCell { grid-area: number; font-weight: 600; }
+  .numberCell a { display: inline-flex; align-items: center; min-height: 44px; } /* 상세로 가는 링크의 터치 영역 44px */
+  .statusCell { grid-area: status; align-self: center; }
+  .supplierCell { grid-area: supplier; }
+  .dueCell { grid-area: due; }
+  .countCell { grid-area: count; }
+  .leftCell { grid-area: left; }
+}
