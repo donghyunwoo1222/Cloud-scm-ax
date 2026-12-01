@@ -25,8 +25,13 @@ type Item = {
   order_unit: string; // 발주단위 이름 (박스 설정이 없으면 재고 단위, #185)
   recommended_order_units: number; // 서버가 발주단위·최소 주문량까지 올린 발주단위 수 (#187, #194)
   min_order_units: number | null; moq_applied: boolean; // 최소 주문량과 그 때문에 늘어났는지 (#194)
+  approved: Approved | null; // 승인됨(주문 전) 발주서 요약. 추천 수량에는 반영되지 않는다 (#251)
 };
-type Excluded = Options & { product_id: number; product_sku: string; product_name: string; message: string }; // 서버가 제외 사유 문장까지 내려준다
+type Approved = { quantity: number; po_count: number; purchase_order_id: number; po_number: string }; // 승인됨 발주서 합계와 대표 발주서
+type Excluded = Options & {
+  product_id: number; product_sku: string; product_name: string; message: string; // 서버가 제외 사유 문장까지 내려준다
+  current_stock: number; unit: string; stockout_suspected: boolean; approved: Approved | null; // 품절 의심 표시 (#255)
+};
 type Draft = { id: number; po_number: string } & Pick<PoItem, "quantity" | "box_quantity" | "unit" | "order_unit" | "units_per_box">;
 type Created = PurchaseOrder & { created: boolean }; // 초안 만들기 응답 한 장 (created: 새로 만들었는지)
 
@@ -37,6 +42,17 @@ const MAX_ITEMS = 1000; // 한 요청에 보낼 수 있는 품목 수 (서버 �
 
 // 소수는 첫째 자리까지, 정수는 그대로 (예: 0.2333 → "0.2", 70 → "70"). 서버 이유 문구와 같은 방식
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+
+// 승인됨 발주 안내: "승인된 발주 56개 (PO-…)" , 여러 장이면 "외 N장". 서버 값이 없으면(null) 아무것도 그리지 않는다 (#251)
+function ApprovedNote({ approved, unit }: { approved: Approved | null; unit: string }) {
+  if (!approved) return null;
+  return (
+    <span style={S.sub}>
+      승인된 발주 {quantityLabel(approved.quantity, unit)} (<Link href={"/purchase-orders/" + approved.purchase_order_id}>{approved.po_number}</Link>
+      {approved.po_count > 1 && ` 외 ${approved.po_count - 1}장`})
+    </span>
+  );
+}
 
 // 발주 추천 화면 (주소 /recommendations): 추천 목록 → 체크·수량 수정 → 발주서 초안 만들기
 export default function Page() {
@@ -146,12 +162,15 @@ function Recommendations({ productId }: { productId: number | null }) {
   if (!items) return <section><h1>발주 추천</h1><p>불러오는 중…</p></section>; // 불러오기 전
 
   const allInDraft = items.length > 0 && items.every((i) => drafts[i.product_id]); // 작업 가능한 품목이 하나도 없는지 확인한다
+  const stockouts = excluded.filter((e) => e.stockout_suspected).length; // 품절 의심 품목 수 (#255)
+  const excludedRows = [...excluded].sort((a, b) => Number(b.stockout_suspected) - Number(a.stockout_suspected)); // 품절 의심을 먼저, 나머지는 서버 순서 그대로
 
   return (
     <section>
       <h1>발주 추천</h1>
       <p style={S.hint}>최근 30일 판매를 기준으로 지금 발주가 필요한 품목입니다. 고른 품목은 공급업체별 발주서 초안(작성 중)으로 만들어지고, 승인은 발주 화면에서 합니다.</p>
       {productId !== null && <p><Link href="/recommendations">전체 발주 추천 보기</Link></p>}
+      {stockouts > 0 && <p role="status"><StatusBadge kind="danger">품절 의심</StatusBadge> {stockouts}개 품목이 재고 0인데 최근 30일 판매가 없습니다. <a href="#excluded">제외된 품목에서 확인</a></p>}
 
       {/* 선택 요약과 작업 버튼은 표의 가로 스크롤 밖에 둔다 */}
       {items.length > 0 && (
@@ -227,6 +246,7 @@ function Recommendations({ productId }: { productId: number | null }) {
                         {/* 기존 표시 기준을 유지한다. 커버 일수가 리드타임 이하면 품절 위험이다 */}
                         {cover <= i.lead_time_days ? <StatusBadge kind="danger">품절 위험</StatusBadge> : <StatusBadge kind="info">발주 필요</StatusBadge>}
                         {draft && <span style={S.sub}>초안 작성 중 ({linkDraft ? <Link href={"/purchase-orders/" + draft.id}>{draft.po_number}</Link> : draft.po_number})</span>}
+                        <ApprovedNote approved={i.approved} unit={i.unit} />{/* 이미 승인한 수량을 또 발주하지 않게 알린다 */}
                       </td>
                       <td className={styles.numericColumn} style={{ ...S.num, ...S.key, ...cell }}>{quantityLabel(i.available, i.unit)}</td>{/* 서버의 가용재고 */}
                       <td className={styles.numericColumn} style={{ ...S.num, ...S.key, ...cell }}>{fmt(i.reorder_point)}{i.unit}</td>{/* 서버의 재주문점 */}
@@ -293,17 +313,23 @@ function Recommendations({ productId }: { productId: number | null }) {
       <DraftError error={error} linkedDrafts={linkedDrafts} onReload={() => { setError(null); load(); }} />
       {/* 새로고침하면 지난 오류 문장은 지운다 (체크·수량은 그대로) */}
 
-      {(productId === null || excluded.length > 0) && <h2 style={S.sectionTitle}>추천에서 제외된 품목</h2>}
+      {(productId === null || excluded.length > 0) && <h2 id="excluded" style={{ ...S.sectionTitle, scrollMarginTop: "calc(var(--app-bar-height) + var(--space-md))" }}>추천에서 제외된 품목</h2>}
       {excluded.length === 0 ? (productId === null && <p style={S.empty}>제외된 품목이 없습니다.</p>) : (
         <div className="table-box">
         <table style={S.table}>
           <thead><tr style={S.headRow}><th>품목</th><th>상태</th><th>제외 사유</th></tr></thead>
           <tbody>
-            {excluded.map((e) => (
+            {excludedRows.map((e) => (
               <tr key={e.product_id} style={S.row}>
                 <td>{e.product_name}<span style={S.sub}>{skuWithOptions(e.product_sku, e)}</span></td>
-                <td style={S.nowrap}><StatusBadge kind="unknown">판단 불가</StatusBadge></td>
-                <td>{e.message}</td>{/* 제외 사유는 서버 문장을 그대로 보여 준다 */}
+                <td style={S.nowrap}>{e.stockout_suspected ? <StatusBadge kind="danger">품절 의심</StatusBadge> : <StatusBadge kind="unknown">판단 불가</StatusBadge>}</td>
+                <td>
+                  {e.message}{/* 제외 사유는 서버 문장을 그대로 보여 준다 */}
+                  {e.stockout_suspected && <span style={S.sub}>
+                    현재 {quantityLabel(e.current_stock, e.unit)}. 품절이라 판매가 멈췄을 수 있습니다. 판매 기록이 없어 추천 수량은 없으니 <Link href="/purchase-orders/new">발주서 작성</Link>에서 수량을 정하세요.
+                  </span>}
+                  <ApprovedNote approved={e.approved} unit={e.unit} />
+                </td>
               </tr>
             ))}
           </tbody>

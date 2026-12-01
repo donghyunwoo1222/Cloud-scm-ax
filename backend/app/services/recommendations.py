@@ -1,6 +1,7 @@
 """추천 조회(#39)와 추천으로 초안 만들기(#40) service (F8). 계산은 #38 의 순수 함수 calculate_recommendation 하나로 한다.
 
-조회는 저장하지 않고, 초안 만들기도 commit 하지 않는다(API 경로 함수가 요청 끝에 한 번만). 쿼리는 품목 수와 상관없이 5번(품목, 현재고·첫 입출고, 30일 순판매, ORDERED 줄, 누적 입고).
+조회는 저장하지 않고, 초안 만들기도 commit 하지 않는다(API 경로 함수가 요청 끝에 한 번만). 계산 쿼리는 품목 수와 상관없이 5번(품목, 현재고·첫 입출고, 30일 순판매, ORDERED 줄, 누적 입고).
+추천 목록은 표시용 쿼리 3번(작성 중·승인됨 발주서, 지금까지 순판매)을 더한다.
 회사는 company_id 인자로만 받고(R1, 토큰에서), 오늘 날짜(today)도 인자로 받는다(테스트가 날짜를 고정할 수 있게).
 """
 
@@ -39,6 +40,7 @@ from app.services.recommend import (  # 추천 계산 순수 함수와 결과 �
 )
 from app.services.stock import (
     net_sales,  # 품목별 최근 30일 순판매 (큰 수량 경고와 같은 숫자를 쓰려고 stock 에 둔다, #190)
+    net_sales_by,  # 기간 순판매 (품절 의심: 예전에 팔린 적이 있는지, #255)
 )
 from app.services.tenant import scoped  # 회사 조건이 붙은 SELECT
 
@@ -123,15 +125,41 @@ def drafts_by_product(company_id: int, db: Session) -> dict[int, dict]:
     } for item, po_number in rows}
 
 
+def approved_by_product(company_id: int, db: Session) -> dict[int, dict]:
+    """품목 id → 승인됨(APPROVED, 아직 주문 전) 발주서 요약 {quantity 합계, po_count, 번호가 가장 작은 발주서}. 쿼리 1번 (#251).
+
+    추천 계산(가용재고)에는 넣지 않는다(S4: 진행 중은 ORDERED 만). 이미 승인한 수량을 다시 발주하지 않게 화면·슬랙에 보여 주기만 한다.
+    예) 승인됨 56개 + 추천 56개 → 추천 줄에 "승인된 발주 56개"가 함께 보인다.
+    """
+    out: dict[int, dict] = {}
+    for item, po_number in db.execute(
+        select(PurchaseOrderItem, PurchaseOrder.po_number)
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
+        .where(PurchaseOrder.company_id == company_id, PurchaseOrderItem.company_id == company_id, PurchaseOrder.status == "APPROVED")
+        .order_by(PurchaseOrder.id)  # 번호가 작은 발주서가 먼저 → 대표 링크
+    ).all():
+        row = out.setdefault(item.product_id, {"quantity": 0, "po_count": 0, "purchase_order_id": item.purchase_order_id, "po_number": po_number})
+        row["quantity"] += item.quantity  # 기본단위 수량 합계 (박스 줄도 quantity 는 기본단위)
+        row["po_count"] += 1  # 같은 품목은 발주서 한 장에 한 줄이라 줄 수 = 발주서 수
+    return out
+
+
 def list_recommendations(company_id: int, db: Session, today: date) -> dict:
     """GET /recommendations 응답 본문: items(추천)와 excluded(계산하지 않은 품목). 활성 품목만, 최신 품목 먼저. 저장하지 않는다."""
     items, excluded = [], []  # 추천 목록, 제외 목록
     drafts = drafts_by_product(company_id, db)  # 품목별 작성 중 발주서 (없으면 draft: null)
+    approved = approved_by_product(company_id, db)  # 품목별 승인됨 발주서 (없으면 approved: null, #251)
+    ever_sold = net_sales_by(company_id, db, date.min, today, InventoryMovement.product_id)  # 품목별 지금까지 순판매 (#255)
     for product, supplier, stock, transit_qty, result in calculate_for(company_id, db, today):
         if isinstance(result, Excluded):  # 제외: 코드와 안내 문장
             excluded.append({"product_id": product.id, "product_sku": product.sku, "product_name": product.name,
                              "color": product.color, "size": product.size, "spec": product.spec, "group_code": product.group_code,
-                             "code": result.code, "message": result.message})
+                             "code": result.code, "message": result.message,
+                             "current_stock": stock, "unit": product.unit,  # 품절 의심 줄에 현재고를 보여 준다 (#255)
+                             # 품절 의심(#255): 판매 없음(NO_SALES_30D)으로 제외됐는데 재고가 0 이하이고 예전에 팔린 적이 있다.
+                             # 제외 코드·우선순위는 그대로 두고 표시만 얹는다. 수량은 계산하지 않는다(판매가 없어 지어낼 숫자가 없다).
+                             "stockout_suspected": result.code == "NO_SALES_30D" and stock <= 0 and ever_sold.get(product.id, 0) > 0,
+                             "approved": approved.get(product.id)})
         elif result.recommended_quantity is not None:  # 추천: 가용재고 ≤ 재주문점 (충분한 품목은 어느 목록에도 넣지 않는다)
             items.append({
                 "product_id": product.id, "product_sku": product.sku, "product_name": product.name,
@@ -150,6 +178,7 @@ def list_recommendations(company_id: int, db: Session, today: date) -> dict:
                 "moq_applied": result.moq_applied,  # 최소 주문량 때문에 늘어났는지 (화면 배지)
                 "recommended_box_quantity": result.order_units if product.units_per_box is not None else None,  # 기존 칸 유지
                 "draft": drafts.get(product.id),  # 이 품목이 든 작성 중 발주서 (없으면 null, #184)
+                "approved": approved.get(product.id),  # 승인됨(주문 전) 발주서 요약. 추천 수량에는 반영하지 않는다 (없으면 null, #251)
             })
     return {"items": items, "excluded": excluded}
 
