@@ -95,6 +95,7 @@ def test_s1_shortage_recommends_160(client, world, session):
         "units_per_box": None, "box_unit_cost": None, "recommended_box_quantity": None,
         "order_unit": "개", "unit_factor": 1,  # 박스 설정이 없으면 재고 단위·1 (#185)
         "min_order_units": None, "moq_applied": False, "draft": None,  # 최소 주문량 없음 (#194)
+        "approved": None,  # 승인됨 발주 없음 (#251, 칸 추가)
         "reason": "최근 30일 하루 평균 10개가 팔렸고 리드타임은 5일입니다. 리드타임 동안 50개가 필요하고 "
                   "안전재고 20개를 더하면 70개입니다. 지금 가용재고는 50개라서 발주를 추천합니다. 추천 수량은 160개입니다.",
     }]
@@ -163,7 +164,8 @@ def test_s5_no_sales_excluded(client, world, session):
     session.commit()
     assert get(client)["excluded"] == [{"product_id": p.id, "product_sku": "S5", "product_name": "S5 이름",
                                         "color": None, "size": None, "spec": None, "group_code": None,
-                                        "code": "NO_SALES_30D", "message": "최근 30일 판매 없음"}]
+                                        "code": "NO_SALES_30D", "message": "최근 30일 판매 없음",
+                                        "current_stock": 50, "unit": "개", "stockout_suspected": False, "approved": None}]  # #251·#255 칸 추가
 
 
 def test_s6_insufficient_data_excluded(client, world, session):

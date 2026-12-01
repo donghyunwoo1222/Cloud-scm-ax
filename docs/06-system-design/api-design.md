@@ -366,6 +366,10 @@
 
 작성 중 발주서(#184): 추천 응답의 각 항목에 `draft`(그 품목이 든 DRAFT 발주서, 없으면 null)가 붙는다. 칸은 `purchase_order_id`, `po_number`, `quantity`, `box_quantity`(발주 당시 입수로 환산, 박스 줄이 아니면 null), `order_unit`, `units_per_box`(발주 당시 값). 화면이 DRAFT 목록(최대 100장)을 따로 읽던 방식을 대신한다. 쿼리는 1번 늘고 품목 수와 무관하며 회사 조건을 줄·발주서 양쪽에 건다. 같은 품목이 초안 두 장에 있으면 번호가 작은 초안이다. 발주서 한 장의 품목 줄은 작성·수정·추천 초안 모두 최대 2,000줄이다(초과 422 `VALIDATION_ERROR`). 추천 초안이 기존 DRAFT에 줄을 더하면 합친 뒤 총 줄 수도 2,000을 넘을 수 없다(422, 아무것도 바뀌지 않는다).
 
+승인됨 발주(#251): 추천 항목과 제외 항목에 `approved`(그 품목이 든 APPROVED 발주서 요약, 없으면 null)가 붙는다. 칸은 `quantity`(승인됨 줄의 기본단위 수량 합계), `po_count`(발주서 수), `purchase_order_id`·`po_number`(번호가 가장 작은 발주서). 추천 계산에는 넣지 않는다(진행 중은 ORDERED만, S4). 예) 승인됨 56개가 있어도 추천 160은 그대로이고, 화면·슬랙이 "승인된 발주서에 56개"를 함께 보여 줘 같은 수량을 또 발주하지 않게 한다. 쿼리 1번이 늘고 품목 수와 무관하다.
+
+품절 의심(#255): 제외 항목에 `current_stock`, `unit`, `stockout_suspected`를 더한다. `stockout_suspected`는 제외 코드가 `NO_SALES_30D`이고 현재고 ≤ 0이며 지금까지 순판매(SALE − 판매 정정)가 있으면 true다. 제외 코드와 우선순위(MISSING\_INFO → INSUFFICIENT\_DATA → NO\_SALES\_30D)는 그대로이고, 수량은 계산하지 않아 초안 만들기는 기존처럼 409 `NOT_RECOMMENDED`(NO\_SALES\_30D)다. 예) 40일 전 입고 100, 35일 전 100개 판매 → 재고 0, 30일 판매 0 → 품절 의심. 한 번도 안 팔리고 폐기로 0이 된 품목은 아니다. 쿼리 1번이 는다.
+
 ### 6) 추천으로 초안 만들기: POST /recommendations/drafts
 
 ```json

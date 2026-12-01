@@ -53,6 +53,8 @@ def _line(n: int, item: dict) -> str:  # n: 줄 번호(1부터). 답장의 "1번
             f" · 지금 쓸 수 있는 재고 {item['available']:,}{_escape(item['unit'])}")
     if item["draft"]:  # 아직 주문 전이라 추천에 남는다. 이미 담았다는 것만 알린다
         text += f" · 작성 중 발주서 {_escape(item['draft']['po_number'])}에 있어요"
+    if item.get("approved"):  # 승인만 하고 주문 전인 수량은 추천 계산에 안 들어간다. 같은 수량을 또 발주하지 않게 알린다 (#251)
+        text += f" · 승인된 발주서에 {item['approved']['quantity']:,}{_escape(item['unit'])} 있어요"
     return text
 
 
