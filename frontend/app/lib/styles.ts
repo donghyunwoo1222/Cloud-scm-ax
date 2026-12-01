@@ -73,7 +73,6 @@ export const S = {
 
   // 표
   table: { width: "100%", minWidth: 640, borderCollapse: "collapse" }, // 최소 폭 640px: 이보다 좁으면 칸을 짜부라뜨리지 않고 가로 스크롤 상자 안에서 스크롤된다
-  tableWide: { width: "100%", minWidth: 1180, borderCollapse: "collapse" }, // 칸이 12개인 추천 표 등: 최소 폭 1180px // 표: 가로 꽉 채우고 칸 사이 틈 없앰 (칸 모양은 globals.css 의 th·td)
   headRow: { textAlign: "left" }, // 표 머리 줄: 글자 열은 왼쪽 정렬
   row: {}, // 표 본문 줄 (구분선은 globals.css 의 td 가 그린다)
   num: { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }, // 숫자 칸: 오른쪽 정렬 + 숫자 폭 같게 (머리 칸에도 같이 쓴다)

@@ -1595,3 +1595,16 @@ details.reason > p {
   border-color: var(--color-destructive);
   color: var(--color-destructive);
 }
+
+/* 표를 휴대폰에서 카드로 바꾸는 공통 규칙(#380 PR2). 표에 className="card-table", 칸에 data-label 을 달고, 칸 배치(grid-template-areas)는 화면별 CSS 에서 정한다.
+   표 의미는 화면 코드의 role 이 지킨다. 값이 없는 칸은 data-empty 를 달아 숨긴다. 데스크톱(730px 이상) 표는 그대로 */
+@media (max-width: 729px) {
+  .card-table, .card-table thead, .card-table tbody { display: block; }
+  .card-table { min-width: 0 !important; }
+  .card-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 머리 줄은 보조기기용으로만 남긴다 */
+  .card-table tr { display: grid; gap: var(--space-xs) var(--space-sm); padding: var(--space-sm) var(--space-xs); border-bottom: 1px solid var(--color-border); }
+  .card-table td { display: block; min-width: 0; padding: 0; border: 0; background: transparent !important; box-shadow: none !important; text-align: left !important; white-space: normal !important; overflow-wrap: anywhere; vertical-align: baseline; }
+  .card-table td span { white-space: normal !important; } /* 보조 글자·배지 줄이 카드 밖으로 넘치지 않게 */
+  .card-table td:empty, .card-table td[data-empty] { display: none; } /* 비어 있는 값은 보이지 않는다 */
+  .card-table td[data-label]::before { content: attr(data-label); display: block; color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 400; }
+}
