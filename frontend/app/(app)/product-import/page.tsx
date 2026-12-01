@@ -7,6 +7,7 @@ import { fetchSuggest, NO_AI_NOTICE, NO_AI_REASONS, ReadingConfirm, type Suggest
 import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { FileDrop } from "../../lib/file-drop"; // 파일 올리기 칸 (끌어 놓기 포함)
 import { S } from "../../lib/styles"; // 공통 스타일
+import { ImportsBack } from "../../lib/imports-back"; // "← 가져오기" 돌아가기 링크 (#379)
 import { InfoTip } from "../../lib/tip"; // 보조 설명 말풍선
 
 // 품목 가져오기 (#189, 주소 /product-import): 파일 → 열 지정 → 미리보기 → 반영. receipt-import 와 같은 흐름이다.
@@ -183,6 +184,7 @@ export default function Page() {
 
   return (
     <section>
+      <ImportsBack />
       <h1>품목 가져오기</h1>
       <p style={S.hint}>
         파일 하나로 품목을 새로 등록하거나 기존 품목을 고칩니다{" "}
