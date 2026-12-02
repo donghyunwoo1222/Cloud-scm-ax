@@ -95,7 +95,7 @@ function Document() {
               <tr><td className="lb">연락처</td><td>{s.phone}</td><td className="lb">대표자</td><td>{b.representative}</td></tr>
               <tr>
                 <td className="lb">이메일</td><td>{s.email}</td>
-                <td className="c" style={{ fontSize: 11, color: "#666" }}>공급업체 정보</td>
+                <td className="c" style={{ fontSize: 12, color: "#666" }}>공급업체 정보</td>
                 <td className="lb">담당자</td><td>{b.author_name} <span style={{ color: "#666" }}>(작성자)</span></td>
               </tr>
               <tr><td colSpan={3} style={{ borderTop: 0, borderRight: 0, borderBottom: 0 }} /><td className="lb">연락처</td><td>{b.phone}</td></tr>
@@ -119,7 +119,7 @@ function Document() {
                 <tr key={l.no}>
                   <td className="c">{l.no}</td><td>{l.product_name} ({l.product_sku})</td><td className="c">{l.unit}</td>
                   <td className="r">{won(l.quantity)}</td><td className="r">{money(l.unit_price)}</td><td className="r">{money(l.amount)}</td>
-                  <td style={{ fontSize: 11 }}>{l.note}</td>
+                  <td style={{ fontSize: 12 }}>{l.note}</td>
                 </tr>
               ))}
               {blanks.map((n) => <tr key={n}><td className="c">{n}</td><td /><td /><td /><td /><td /><td /></tr>)}
@@ -147,10 +147,10 @@ function Document() {
           <p className="c" style={{ margin: "6px 0 0", fontSize: 12 }}>
             승인 : {ap.approver_name ?? "-"} · {ap.approved_at ?? "-"}{" "}
             {/* "전자 승인 표시": 시스템에 남은 승인 기록을 표시한 것이며 법적 인감을 대체하지 않는다 */}
-            <span style={{ fontSize: 10, color: "#666" }}>(전자 승인 표시)</span>
+            <span style={{ fontSize: 12, color: "#666" }}>(전자 승인 표시)</span>
           </p>
           {/* 승인 뒤 상호가 바뀐 경우에만 승인 때 이름을 따로 보인다 (같으면 중복 표시 안 함) */}
-          {ap.company_name !== b.name && <p className="c" style={{ margin: "2px 0 0", fontSize: 11, color: "#666" }}>승인 시점 상호 : {ap.company_name}</p>}
+          {ap.company_name !== b.name && <p className="c" style={{ margin: "2px 0 0", fontSize: 12, color: "#666" }}>승인 시점 상호 : {ap.company_name}</p>}
           </div>
         </div></div>
       </div>

@@ -19,6 +19,10 @@
 
 **스택 제약**: Tailwind, shadcn/ui, GSAP, 아이콘·차트 라이브러리를 새로 넣지 않는다. 토큰은 `frontend/app/globals.css`의 CSS 변수로, 공통 스타일은 `frontend/app/lib/styles.ts`의 `S`로 둔다.
 
+**중단점(#381)**: 480 / 730 / 1100 세 값만 쓴다(`max-width: 729px` 와 `min-width: 730px` 는 같은 기준의 짝). 발주서 문서의 794(A4 폭)·640(최소 폭)은 중단점이 아니라 종이 폭이다. 발주서 문서 글씨는 12px 이상.
+
+**색 예외(#381)**: 인쇄·문서용은 토큰 대신 색을 직접 쓴다 — 도장 `#c62828`, 발주서 문서 `#666`(보조 글씨), 메일·독촉 미리보기 iframe `#fff`(받는 사람 화면이 흰 바탕).
+
 **쓰지 않는 것**
 - 아래 "Page Pattern"의 Hero + Features + CTA: 랜딩 페이지용이라 업무 화면에 맞지 않다.
 - 아래 "Motion"의 GSAP Scroll Reveal: 새 라이브러리이고, 표 화면에 스크롤 등장 효과는 필요 없다. 모션은 hover·focus 색 전환 150~200ms 정도만 쓴다.

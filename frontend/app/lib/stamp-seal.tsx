@@ -1,6 +1,6 @@
 import { stampRows, type StampData } from "./stamp-layout"; // 줄 → y 좌표 계산 (순수 함수)
 
-const RED = "#c62828"; // 도장 색 한 가지
+const RED = "#c62828"; // 도장 색 한 가지 (색 예외: 인쇄·문서용이라 화면 토큰을 따르지 않고 직접 쓴다, #381)
 const FONT = '"Noto Serif KR", "Nanum Myeongjo", serif'; // 굵은 명조 계열 시스템 글꼴만 (파일 추가 없음)
 
 // 원형 도장 SVG. 글자는 React 텍스트 노드라 "A&B<주>" 도 이스케이프되어 그대로 보인다.

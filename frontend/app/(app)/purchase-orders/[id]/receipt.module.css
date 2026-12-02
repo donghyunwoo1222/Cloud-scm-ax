@@ -91,7 +91,7 @@
   margin-inline-end: auto;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 729px) {
   .receiptColumns {
     display: none;
   }
