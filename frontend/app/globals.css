@@ -1296,6 +1296,7 @@ details.reason > p {
   text-decoration: none;
 }
 
+/* 색 예외(#381): 발주서 문서(#fff·#222·#444·#666·표 머리 #eef5e4)와 도장(#c62828)은 종이에 찍는 인쇄·문서용이라 화면 토큰(다크·테마)을 따르지 않고 색을 직접 쓴다 */
 /* 발주서 문서(#157): 화면에서는 종이 모양 미리보기, 인쇄하면 메뉴·버튼을 빼고 A4 한 장에 문서만 나오게 한다 */
 .po-paper {
   background: #fff;
@@ -1345,7 +1346,7 @@ details.reason > p {
 .file-chip { display: inline-flex; align-items: center; gap: var(--space-xs); padding: 2px var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); font-size: var(--text-sm); }
 .file-chip b { font-size: var(--text-xs); color: var(--color-link); }
 
-/* 로그인 화면 틀(#166): 넓은 화면은 왼쪽 파란 소개 + 오른쪽 카드, 900px 미만은 소개를 숨기고 카드만 가운데 */
+/* 로그인 화면 틀(#166): 넓은 화면은 왼쪽 파란 소개 + 오른쪽 카드, 730px 미만은 소개를 숨기고 카드만 가운데 */
 .login-shell {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -1367,7 +1368,7 @@ details.reason > p {
   padding: var(--space-lg) var(--space-md);
 }
 
-@media (max-width: 899px) {
+@media (max-width: 729px) {
   .login-shell {
     grid-template-columns: minmax(0, 1fr);
   }

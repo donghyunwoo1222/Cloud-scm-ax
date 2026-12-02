@@ -92,6 +92,7 @@ export function ReminderPanel({ id, onChanged, onSent, onClose }: { id: string; 
       </label>
       <p style={{ ...S.hint, margin: 0 }}>본문 나머지 (납기와 아직 도착하지 않은 품목·남은 수량은 서버가 지금 값으로 채웁니다)</p>
       {/* 서버가 만든 고정 부분을 그대로 보여 준다 (메일 보내기 패널과 같은 sandbox 방식) */}
+      {/* 색 예외(#381): 메일 본문은 받는 사람 화면에서 흰 바탕이라 미리보기도 #fff 로 고정한다 */}
       <iframe title="독촉 메일 고정 부분 미리보기" sandbox="allow-same-origin" srcDoc={`<div style="font-family:sans-serif">${preview.fixed_html}</div>`}
         style={{ width: "100%", height: 320, border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", background: "#fff" }} />
       <div style={S.buttons}>

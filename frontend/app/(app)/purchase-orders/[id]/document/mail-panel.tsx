@@ -99,6 +99,7 @@ export function MailPanel({ id, onSent }: { id: string; onSent: () => void }) {
       <p style={{ ...S.hint, margin: 0 }}>본문 나머지 (품목표·합계·발주 조건은 발주서와 같은 값으로 고정)</p>
       {/* 서버가 만든 고정 부분을 그대로 보여 준다. sandbox 에 allow-scripts 가 없어 안의 글자는 스크립트로 실행되지 않는다
           (값은 서버가 이미 escape 했다. 완전히 빈 sandbox 는 일부 브라우저에서 내용을 그리지 않아 allow-same-origin 만 연다) */}
+      {/* 색 예외(#381): 메일 본문은 받는 사람 화면에서 흰 바탕이라 미리보기도 #fff 로 고정한다 */}
       <iframe title="메일 고정 부분 미리보기" sandbox="allow-same-origin" srcDoc={`<div style="font-family:sans-serif">${preview.fixed_html}</div>`}
         style={{ width: "100%", height: 360, border: "1px solid var(--color-border)", borderRadius: "var(--radius-sm)", background: "#fff" }} />
       {!preview.mail_ready && <p role="alert" style={{ ...S.error, margin: 0 }}>메일 서버 설정이 없어 보낼 수 없습니다. 관리자에게 문의하세요.</p>}
