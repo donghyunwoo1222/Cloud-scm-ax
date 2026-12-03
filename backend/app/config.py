@@ -88,6 +88,7 @@ class Settings(BaseSettings):
     chat_guide_per_minute: int = Field(5, ge=1)  # CHAT_GUIDE_PER_MINUTE: 사용자 한 명의 1분(60초) 질문 수
     chat_guide_daily_per_company: int = Field(100, ge=1)  # CHAT_GUIDE_DAILY_PER_COMPANY: 회사 하루(서울 날짜) 챗봇 요청 상한
     chat_tools_enabled: bool = False  # CHAT_TOOLS_ENABLED: 챗봇 조회 도구(POST /chat/tools) 스위치. CHAT_GUIDE_ENABLED 도 켜져 있어야 한다
+    chat_order_enabled: bool = False  # CHAT_ORDER_ENABLED: 챗봇 발주 초안(POST /chat/orders…) 스위치. CHAT_GUIDE_ENABLED 도 켜져 있어야 한다
     smtp_security: str = "starttls"  # SMTP_SECURITY: starttls / ssl / none (none 은 로컬 전용)
     admin_otp_enabled: bool = True  # ADMIN_OTP_ENABLED: 관리자 로그인 메일 인증코드(#179) 비상 스위치. false 면 코드 없이 로그인 (메일 장애 때만)
     # LLM 공통 호출(#180). 기본은 모두 "꺼짐": 하나라도 꺼져 있으면 LLM 을 부르지 않고 수동 입력으로 안내한다

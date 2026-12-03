@@ -34,3 +34,19 @@ class ChatFeedbackRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     helpful: bool = Field(strict=True)  # true·false 만 ("yes"·1 은 422)
+
+
+class ChatOrderRequest(BaseModel):
+    """챗봇 발주 초안 제안: 사용자가 쓴 글 하나. 이전 대화는 받지 않는다(번호는 이번 추천 목록 기준이라 필요 없다)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: Question
+
+
+class ChatOrderToken(BaseModel):
+    """확정·취소: 제안 응답의 토큰만. 회사·사용자·품목은 받지 않는다(토큰 서명 속 값과 로그인 사용자로 서버가 본다)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=1, max_length=4000)  # 품목 20줄 토큰도 2,000자 안쪽. 그보다 길면 위조로 보고 422
