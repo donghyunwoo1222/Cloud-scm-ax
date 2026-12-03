@@ -8,7 +8,7 @@ from app.schemas.chat import (  # 피드백 모양, 질문 모양 (길이·개�
     ChatFeedbackRequest,
     ChatGuideRequest,
 )
-from app.services import chat_guide  # 안내서·한도·LLM 호출
+from app.services import chat_guide, chat_tools  # 안내서·한도·LLM 호출, 조회 도구
 
 router = APIRouter(prefix="/chat/guide")  # 이 파일의 경로는 모두 /chat/guide 로 시작
 
@@ -27,3 +27,12 @@ def feedback(body: ChatFeedbackRequest, user: CurrentUser, db: DB) -> dict:
 @router.get("/toc")  # 안내서 목차 (읽기만, LLM 안 부름, 스위치가 꺼져도 응답)
 def toc(user: CurrentUser) -> dict:
     return {"data": chat_guide.toc()}
+
+
+tools_router = APIRouter(prefix="/chat/tools")  # 조회 도구 챗봇 (읽기 전용, 관리자·담당자 모두, 기본 꺼짐)
+
+
+@tools_router.post("")  # 질문 하나 → 도구 하나 조회 (LLM 을 부르므로 POST). 안내 챗봇과 같은 요청 모양·같은 한도
+def ask_tools(body: ChatGuideRequest, user: CurrentUser, db: DB) -> dict:
+    history = [turn.model_dump() for turn in body.history]
+    return {"data": chat_tools.ask_tools(db, user, body.question, history)}

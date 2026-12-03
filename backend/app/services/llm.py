@@ -3,7 +3,7 @@
 원칙: LLM 은 계산하거나 저장하지 않는다. 제안만 하고, 확정은 스키마 검증 → 서버 규칙 검증 → 사용자 확인이 한다.
 LLM 에는 글자만 주고 글자만 받는다(도구·DB 접근 없음). 실패하면 모두 503 LLM_UNAVAILABLE 로 수동 입력을 안내한다.
 
-제공자는 Gemini(app/services/llm_gemini.py)다. LLM_API_KEY 와 LLM_MODEL 이 둘 다 있을 때만 연결하고, 없으면 client 가 None 이라 꺼진다.
+제공자는 LLM_PROVIDER 로 고른다: gemini(기본, app/services/llm_gemini.py) 또는 openai(app/services/llm_openai.py). 필요한 값이 비면 client 가 None 이라 꺼진다.
 기본 설정(LLM_ENABLED=false)에서는 아무 기능도 LLM 을 부르지 않아 기존 동작이 그대로다.
 
 전송 규칙(#256): 무료 키는 더미(만든) 데이터 데모 전용이다. Gemini 무료 키로 보낸 입력·출력은 구글의 제품 개선·모델 개발에 쓰이고 사람이 검수할 수 있다.
@@ -46,7 +46,8 @@ log = logging.getLogger(__name__)  # 이 파일의 로그
 # 로그에는 아래 허용 목록의 단어와 HTTP 상태 숫자만 남긴다. 목록에 없는 값(응답이 지어낸 글자 포함)은 "UNKNOWN" 이 된다 (#231)
 _CAUSES = frozenset({"http", "connection", "too_large", "bad_shape"})  # 어댑터가 정하는 UPSTREAM 원인
 _FINISH = frozenset({"STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "LANGUAGE", "OTHER", "BLOCKLIST",
-                     "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "FINISH_REASON_UNSPECIFIED"})
+                     "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "FINISH_REASON_UNSPECIFIED",
+                     "stop", "length", "content_filter", "tool_calls", "function_call"})  # 아랫줄은 OpenAI 의 finish_reason
 
 
 def _safe_http(value) -> str:
@@ -239,7 +240,17 @@ def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
 
 
 def default_client() -> LLMClient | None:
-    """키와 모델 이름이 둘 다 있으면 Gemini 를 연결한다. 하나라도 비면 None(= 꺼짐). CI 에는 둘 다 없다."""
+    """LLM_PROVIDER 로 제공자를 고른다. 필요한 값이 하나라도 비면 None(= 꺼짐). CI 에는 아무 값도 없다.
+
+    gemini(기본): 키·모델. openai: 키·모델·입출력 단가. OpenAI 는 유료라 단가가 비면 월 예산을 셀 수 없어 켜지 않는다(보수적).
+    """
+    if settings.llm_provider == "openai":
+        if not (settings.openai_model and settings.openai_api_key.get_secret_value()
+                and settings.openai_price_input_usd_per_mtok > 0 and settings.openai_price_output_usd_per_mtok > 0):
+            return None
+        from app.services.llm_openai import OpenAIClient  # 함수 안에서 가져온다(순환 import 방지)
+
+        return OpenAIClient()
     if not (settings.llm_model and settings.llm_api_key.get_secret_value()):
         return None
     # 함수 안에서 가져온다: llm_gemini 가 이 파일의 LLMReply 를 쓰기 때문(순환 import 방지)

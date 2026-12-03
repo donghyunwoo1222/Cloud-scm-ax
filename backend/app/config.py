@@ -37,6 +37,13 @@ def validate_production_settings(cfg) -> list[str]:
             problems.append(f"ADMIN_OTP_ENABLED=true 인데 SMTP_SECURITY={cfg.smtp_security!r} 입니다 (인증코드가 암호화 없이 전송될 수 있습니다). 허용값: starttls, ssl.")
     if not cfg.app_base_url.startswith("https://"):
         problems.append("APP_BASE_URL 은 https:// 로 시작하는 배포 주소여야 합니다 (비어 있거나 http:// 이면 재설정 메일 링크가 안전하지 않습니다).")
+    if cfg.llm_enabled and cfg.llm_provider == "openai":  # OpenAI 는 유료 키라 모델·단가가 빠지면 켜지 않는다
+        if not cfg.openai_api_key.get_secret_value().strip():
+            problems.append("LLM_ENABLED=true, LLM_PROVIDER=openai 인데 OPENAI_API_KEY 가 비어 있습니다.")
+        if not cfg.openai_model.strip():
+            problems.append("LLM_ENABLED=true, LLM_PROVIDER=openai 인데 OPENAI_MODEL 이 비어 있습니다 (모델 이름은 기본값이 없습니다).")
+        if cfg.openai_price_input_usd_per_mtok <= 0 or cfg.openai_price_output_usd_per_mtok <= 0:
+            problems.append("LLM_PROVIDER=openai 인데 OPENAI_PRICE_INPUT/OUTPUT_USD_PER_MTOK 가 비어 있어 월 예산을 셀 수 없습니다.")
     if DEV_DB_PASSWORD in cfg.database_url:
         problems.append("DATABASE_URL 에 개발용 기본 비밀번호가 들어 있습니다. 운영용 비밀번호로 바꾸세요.")
     return problems
@@ -80,12 +87,19 @@ class Settings(BaseSettings):
     chat_guide_enabled: bool = False  # CHAT_GUIDE_ENABLED: 챗봇 스위치(kill switch). false 면 POST /chat/guide 503 (목차는 응답)
     chat_guide_per_minute: int = Field(5, ge=1)  # CHAT_GUIDE_PER_MINUTE: 사용자 한 명의 1분(60초) 질문 수
     chat_guide_daily_per_company: int = Field(100, ge=1)  # CHAT_GUIDE_DAILY_PER_COMPANY: 회사 하루(서울 날짜) 챗봇 요청 상한
+    chat_tools_enabled: bool = False  # CHAT_TOOLS_ENABLED: 챗봇 조회 도구(POST /chat/tools) 스위치. CHAT_GUIDE_ENABLED 도 켜져 있어야 한다
     smtp_security: str = "starttls"  # SMTP_SECURITY: starttls / ssl / none (none 은 로컬 전용)
     admin_otp_enabled: bool = True  # ADMIN_OTP_ENABLED: 관리자 로그인 메일 인증코드(#179) 비상 스위치. false 면 코드 없이 로그인 (메일 장애 때만)
     # LLM 공통 호출(#180). 기본은 모두 "꺼짐": 하나라도 꺼져 있으면 LLM 을 부르지 않고 수동 입력으로 안내한다
     llm_enabled: bool = False  # LLM_ENABLED: 전체 스위치(kill switch). false 면 즉시 끈다
     llm_daily_calls_per_company: int = Field(0, ge=0)  # LLM_DAILY_CALLS_PER_COMPANY: 회사별 하루 호출 수. 0 = 꺼짐
     llm_monthly_budget_usd: float = Field(0, ge=0)  # LLM_MONTHLY_BUDGET_USD: 전체 월 비용 한도(달러). 0 = 꺼짐
+    llm_provider: Literal["gemini", "openai"] = "gemini"  # LLM_PROVIDER: 제공자. 기본 gemini (기존 동작 그대로)
+    # OpenAI 연결 (LLM_PROVIDER=openai 일 때만). 키·모델·단가 중 하나라도 비면 연결하지 않는다(= 꺼짐)
+    openai_api_key: SecretStr = SecretStr("")  # OPENAI_API_KEY: 출력·repr 에서 가려진다
+    openai_model: str = ""  # OPENAI_MODEL: 모델 이름. 기본값 없음(필수)
+    openai_price_input_usd_per_mtok: float = Field(0, ge=0)  # OPENAI_PRICE_INPUT_USD_PER_MTOK: 입력 100만 토큰당 달러. 0(비어 있음)이면 꺼짐
+    openai_price_output_usd_per_mtok: float = Field(0, ge=0)  # OPENAI_PRICE_OUTPUT_USD_PER_MTOK: 출력 100만 토큰당 달러. 0 이면 꺼짐
     # Gemini 연결. 키나 모델 이름이 비면 연결하지 않는다(= 꺼짐). 모델 이름은 기본값을 두지 않는다
     llm_api_key: SecretStr = SecretStr("")  # LLM_API_KEY: Gemini API 키. 출력·repr 에서 ********** 로 가려진다
     llm_model: str = ""  # LLM_MODEL: Gemini 모델 이름
