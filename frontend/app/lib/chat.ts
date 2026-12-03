@@ -1,5 +1,6 @@
 // 안내 챗봇(#199) 화면의 순수 함수와 타입. React·브라우저 저장소를 쓰지 않아 node --test 로 바로 시험한다.
 // 서버 계약: backend/app/api/chat.py, schemas/chat.py, services/chat_guide.py
+import type { ToolReply } from "./chat-tools.ts"; // 도구 결과 답(#388): 화면 목록의 한 칸에 함께 붙는다
 
 export const MAX_QUESTION = 500; // 질문 글자 수 상한 (서버 스키마와 같다)
 export const MAX_TURNS = 10; // 이전 대화로 서버에 보낼 수 있는 질문 수 상한 (서버 history 상한과 같다)
@@ -15,7 +16,7 @@ export type Answer = { kind: "ANSWER" | "NOT_FOUND" | "DATA_QUESTION"; answer: s
 // 답 하나의 피드백 상태: 보내는 중 / 기록됨 / 실패(그 칸에만 보일 문장). 없으면 아직 안 누름
 export type Feedback = { state: "sending" | "done" } | { state: "error"; message: string };
 // 화면 목록의 대화 한 칸. reply 가 null 이면 아직 답을 기다리는 중("보내는 중…")
-export type Turn = { key: number; question: string; reply: Answer | null; feedback?: Feedback };
+export type Turn = { key: number; question: string; reply: Answer | null; tool?: ToolReply; feedback?: Feedback }; // tool 은 도구 경로의 답일 때만 (reply 는 그 안내 문장을 담은 Answer)
 // 서버에 보내는 이전 대화 한 칸: 질문과 출처 ID 만 (답 글은 절대 보내지 않는다)
 export type HistoryTurn = { question: string; sources: string[] };
 
@@ -141,7 +142,7 @@ export const initialChat: ChatState = { turns: [], error: "", noInput: false };
 
 export type ChatAction =
   | { type: "SEND_START"; key: number; question: string } // 질문을 "보내는 중…"으로 붙이고 오류 줄을 비운다
-  | { type: "SEND_OK"; key: number; reply: Answer } // 그 질문에 답을 붙인다
+  | { type: "SEND_OK"; key: number; reply: Answer; tool?: ToolReply } // 그 질문에 답을 붙인다 (도구 답이면 tool 도)
   | { type: "SEND_FAIL"; key: number; error: string } // 그 질문을 빼고 오류 줄을 쓴다
   | { type: "DISABLED"; key: number; error: string } // SEND_FAIL + 입력창 숨김 (스위치·LLM 꺼짐)
   | { type: "NEW_CHAT" } // 대화와 오류 줄을 비운다 (입력 숨김은 그대로)
@@ -160,7 +161,7 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case "SEND_START":
       return { ...s, error: "", turns: [...s.turns, { key: a.key, question: a.question, reply: null }] };
     case "SEND_OK":
-      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙지 않는다
+      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply, tool: a.tool } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙지 않는다
     case "SEND_FAIL":
       return { ...s, error: a.error, turns: s.turns.filter((t) => t.key !== a.key) };
     case "DISABLED":
