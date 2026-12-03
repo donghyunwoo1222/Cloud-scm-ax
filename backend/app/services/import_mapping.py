@@ -1,6 +1,7 @@
 """가져오기 열 매핑 제안 (#193). LLM 이 "파일 열 → 가져오기 칸" 짝을 제안하고, 사용자가 화면에서 확인해야만 쓰인다.
 
-LLM 에는 머리글(정리·40자)과 값의 "모양"(숫자→9, 한글→가, 영문→A/a)만 보낸다. 실제 값은 보내지 않는다(무료 키 규칙, #180).
+LLM 에는 머리글(정리·40자)과 값의 "모양"(숫자→9, 한글→가, 영문→A/a)만 보낸다. 실제 값은 보내지 않는다(#180).
+머리글 없는 파일의 첫 행(이름·주소 등)처럼 머리글로 안 보이는 첫 행도 모양으로만 보낸다(#256).
 LLM 답은 믿지 않는다: 스키마(래퍼) → 아는 칸인지 → 열이 파일에 있는지 → 중복 없음 → 필수 칸 → 각 가져오기의 열 검사.
 하나라도 어기거나 LLM 이 꺼짐·실패·한도 초과면 source "rules" 로 돌려주고, 화면은 기존 열 지정(inspect 의 suggested)을 쓴다.
 inspect·preview·commit 은 바꾸지 않는다. 이 파일은 아무것도 저장하지 않고, 값을 로그에 남기지 않는다.
@@ -66,8 +67,29 @@ def clean_header(header: str) -> str:
     return text
 
 
+def looks_like_header(headers: list[str]) -> bool:
+    """첫 행이 머리글처럼 보이는지(#256). 머리글 없는 파일이면 첫 데이터 행(이름·주소·이메일)이 머리글 자리에 온다.
+
+    한 칸이라도 값처럼 보이면 False: 이메일(@), 숫자 3자리 이상 연속(전화·금액·날짜·번지), 숫자 절반 이상.
+    예) ["상품 코드", "Qty(개)"] → True, ["홍길동", "서울시 강남구 테헤란로 123"] → False.
+    shortcut: 숫자·@가 없는 행(이름·도시만)은 한글 머리글과 구분할 수 없어 못 막는다. 긴 글(지시문 시도)은 기존대로 40자로 잘라 보낸다. 더 막으려면 머리글 사전이 필요하다.
+    """
+    for header in headers:
+        text = " ".join(CONTROL.sub(" ", header).split())
+        letters = text.replace(" ", "")
+        if "@" in text or re.search(r"\d{3}", text):
+            return False
+        if letters and sum(ch.isdigit() for ch in letters) * 2 >= len(letters):
+            return False
+    return True
+
+
 def llm_payload(headers: list[str], rows: list[list[str]]) -> dict:
-    """LLM 에 보낼 데이터: 열 번호·정리한 머리글·앞쪽 5행의 겹치지 않는 값 모양 최대 3개."""
+    """LLM 에 보낼 데이터: 열 번호·정리한 머리글·앞쪽 5행의 겹치지 않는 값 모양 최대 3개.
+
+    첫 행이 머리글처럼 보이지 않으면 머리글도 내용 대신 모양(열 개수·칸별 형식)으로 보낸다(#256).
+    """
+    as_header = looks_like_header(headers)
     columns = []
     for i, header in enumerate(headers):
         shapes: list[str] = []
@@ -75,7 +97,7 @@ def llm_payload(headers: list[str], rows: list[list[str]]) -> dict:
             value = row[i].strip() if i < len(row) else ""
             if value and (s := shape(value)) not in shapes and len(shapes) < SHAPES_PER_COLUMN:
                 shapes.append(s)
-        columns.append({"index": i, "header": clean_header(header), "samples": shapes})
+        columns.append({"index": i, "header": clean_header(header) if as_header else shape(clean_header(header)), "samples": shapes})
     return {"columns": columns}
 
 
