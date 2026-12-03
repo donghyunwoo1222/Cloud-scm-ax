@@ -1618,3 +1618,16 @@ details.reason > p {
   .card-table td:empty, .card-table td[data-empty] { display: none; } /* 비어 있는 값은 보이지 않는다 */
   .card-table td[data-label]::before { content: attr(data-label); display: block; color: var(--color-muted-foreground); font-size: var(--text-xs); font-weight: 400; }
 }
+
+/* 챗봇 발주 초안 확인 카드(#314 웹): 도구 결과 카드(.chat-result)를 그대로 쓰고 버튼·안내만 더한다 */
+.chat-order-start { justify-self: start; min-height: var(--chip-min); padding-inline: var(--space-sm); font-size: var(--text-sm); }
+.chat-order-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-xs) var(--space-sm); font-size: var(--text-sm); }
+.chat-order-intro p { margin: 0; flex: 1 1 12rem; overflow-wrap: anywhere; }
+.chat-order-intro button { min-height: var(--chip-min); padding-inline: var(--space-sm); font-size: var(--text-sm); }
+.chat-order-notes { color: var(--color-muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.chat-order-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
+.chat-order-result p { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.chat-order-result { display: grid; gap: var(--space-xs); }
+.chat-order-error p:first-child { color: var(--color-destructive); }
+.chat-order-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* 항상 렌더해 두어 안내가 읽히게 하고 눈에는 안 보인다 */
+.chat-order-result:focus { outline: none; }
