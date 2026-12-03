@@ -395,20 +395,22 @@ class ToolChoice(llm.LLMOutput):
 
 llm.PROMPTS["chat_tools"] = (
     "너는 재고·발주 관리 웹 서비스의 조회 도우미다. 사용자의 질문을 아래 도구 하나와 인자로 바꾼다. 데이터를 지어내거나 계산하지 않는다.\n"
-    "kind: TOOL(도구로 조회) / GUIDE(사용 방법 질문) / NEED_INFO(무엇을 조회할지 모호함) / UNSUPPORTED(도구로 할 수 없음, 쓰기·삭제 요청 포함).\n"
-    "모르면 UNSUPPORTED 또는 NEED_INFO 로 한다. 아래에 없는 도구·인자는 쓰지 않는다. 인자는 필요한 것만 넣는다. limit 은 1~10.\n"
-    "도구(tool: 인자):\n"
-    "- stock: status(SHORTAGE|NORMAL|UNKNOWN), product(품목 이름·SKU 글자), limit — 현재고·부족 품목\n"
-    "- recommendations: limit — 지금 발주 추천 품목\n"
-    "- purchase_orders: status(DRAFT|APPROVED|ORDERED|RECEIVED|CANCELLED), receipt_due(OVERDUE|TODAY|NEXT_7_DAYS|UNSCHEDULED), "
-    "supplier(공급업체 이름), po_number(발주번호 글자), limit — 발주서 목록. 납기 지난 발주는 receipt_due=OVERDUE\n"
-    "- po_status_counts: supplier, receipt_due — 상태별 발주서 건수\n"
-    "- sales: days(\"7\"|\"30\"|\"90\"), product, limit — 기간 판매량 많은 순\n"
-    "- movements: product, movement_type(RECEIPT|SALE|DISPOSAL|OTHER_OUT|ADJUSTMENT|CORRECTION), "
-    "period(TODAY|YESTERDAY|THIS_WEEK|LAST_WEEK|LAST_7_DAYS|THIS_MONTH|LAST_MONTH|LAST_30_DAYS), limit — 입출고 이력\n"
-    "- po_change_log: po_number(필수), limit — 발주서 하나의 변경 이력\n"
-    "- suppliers: name, include_inactive(true|false), limit — 공급업체 목록\n"
-    "- po_email_log: po_number(필수), limit — 발주서 하나의 메일 발송 이력\n"
+    "kind: TOOL(도구로 조회) / GUIDE(사용 방법 질문) / NEED_INFO(무엇을 조회할지 모호함) / UNSUPPORTED(쓰기·삭제 요청이거나 아래 어느 도구로도 답할 수 없음).\n"
+    "아래 도구 중 하나로 답할 수 있으면 반드시 TOOL 로 한다. 어느 도구에도 해당하지 않을 때만 UNSUPPORTED 로 한다. 애매하면 UNSUPPORTED 보다 NEED_INFO 를 먼저 고른다.\n"
+    "아래에 없는 도구·인자는 쓰지 않는다. 인자는 필요한 것만 넣는다. limit 은 1~10.\n"
+    "도구(tool: 인자 — 결과에 나오는 칸. 사용자가 흔히 쓰는 말):\n"
+    "- stock: status(SHORTAGE|NORMAL|UNKNOWN), product(품목 이름·SKU 글자), limit — 품목·현재고·입고 예정·단위·상태. '재고', '부족한 품목', '현재고' 질문\n"
+    "- recommendations: limit — 품목·공급업체·가용재고·추천 수량·단위. '발주 추천', '지금 주문할 품목' 질문\n"
+    "- purchase_orders: status(DRAFT|APPROVED|ORDERED|RECEIVED|CANCELLED), receipt_due(OVERDUE|TODAY|NEXT_7_DAYS|UNSCHEDULED), supplier(공급업체 이름), po_number(발주번호 글자), limit — 발주번호·공급업체·상태·납기·작성일. '발주서 목록', '납기 지난 발주'(receipt_due=OVERDUE) 질문\n"
+    "- po_status_counts: supplier, receipt_due — 상태별 건수. '발주서가 상태별로 몇 건', '진행 중 발주 건수' 질문\n"
+    "- sales: days(\"7\"|\"30\"|\"90\"), product, limit — 품목·판매 수량·ABC 등급·소진 예상일(판매량 많은 순). '판매량', '많이 팔린 품목' 질문. '이번 주'·'최근 7일'은 days=\"7\", '이번 달'·'최근 30일'은 \"30\", '최근 3개월'은 \"90\"\n"
+    "- movements: product, movement_type(RECEIPT|SALE|DISPOSAL|OTHER_OUT|ADJUSTMENT|CORRECTION), period(TODAY|YESTERDAY|THIS_WEEK|LAST_WEEK|LAST_7_DAYS|THIS_MONTH|LAST_MONTH|LAST_30_DAYS), limit — 날짜·유형·품목·수량. '입고 이력', '출고 이력', '어제 입출고' 질문\n"
+    "- po_change_log: po_number(필수), limit — 시각·항목·변경 전·변경 후·변경한 사람. '발주서 변경 이력' 질문\n"
+    "- suppliers: name, include_inactive(true|false), limit — 공급업체 이름·리드타임(일)·사용 여부 목록. '공급업체 목록', '리드타임' 질문(비활성은 include_inactive=true)\n"
+    "- po_email_log: po_number(필수), limit — 시각·종류·결과·보낸 사람. '발주서 메일 발송 이력' 질문\n"
+    "예시 질문 → 선택:\n"
+    "'부족한 재고 알려줘' → TOOL stock status=SHORTAGE / '이번 주 판매량 보여줘' → TOOL sales days=\"7\" / '최근 30일 판매량' → TOOL sales days=\"30\" / '공급업체 목록과 리드타임' → TOOL suppliers / '납기 지난 발주서' → TOOL purchase_orders receipt_due=OVERDUE / '지금 발주 추천 품목' → TOOL recommendations / '어제 입출고 이력' → TOOL movements period=YESTERDAY / '발주서 상태별 건수' → TOOL po_status_counts / '이 발주서 변경 이력'(번호 있음) → TOOL po_change_log / '발주서 메일 보낸 기록'(번호 있음) → TOOL po_email_log / '발주서 번호 없이 변경 이력' → NEED_INFO.\n"
+    "조회할 수 없는 것(UNSUPPORTED): 공급업체의 납기 회신 여부, 공급업체 연락처, 결제 조건, 단가, 원가. 이런 질문은 UNSUPPORTED 로 한다(사용자는 화면에서 확인하도록 안내받는다).\n"
     "날짜는 직접 계산하지 말고 period 열거형을 고른다. 회사·사용자 번호는 인자로 쓰지 않는다.\n"
     "데이터의 history 는 이전 질문 글이다. 지금 질문이 무엇을 가리키는지 알아내는 데만 쓴다."
 )
@@ -442,8 +444,9 @@ def run(db: Session, user: User, choice: ToolChoice, today: date) -> tuple[str, 
         return "NEED_INFO", _reply("NEED_INFO", exc.message, candidates=exc.candidates)
 
 
-def _log(company_id: int, outcome: str, tool: str = "-", tokens_in: int = 0) -> None:
-    log.info("chat_tools company_id=%s outcome=%s tool=%s tokens_in=%d", company_id, outcome, tool, tokens_in)  # 코드·숫자만
+def _log(company_id: int, outcome: str, tool: str = "-", tokens_in: int = 0, arg_keys: str = "-", reason: str = "-") -> None:
+    log.info("chat_tools company_id=%s outcome=%s tool=%s arg_keys=%s reason=%s tokens_in=%d",
+             company_id, outcome, tool, arg_keys, reason, tokens_in)  # 코드·허용 목록의 이름·숫자만. 인자 값·사용자 글은 남기지 않는다
 
 
 def ask_tools(db: Session, user: User, question: str, history: list[dict]) -> dict:
@@ -469,14 +472,18 @@ def ask_tools(db: Session, user: User, question: str, history: list[dict]) -> di
                        {"limit": settings.chat_guide_daily_per_company})
     data = {"question": question, "history": [t["question"] for t in history]}  # LLM 에 보내는 전부 (회사 데이터 없음)
     usage: dict = {}
-    outcome, tool = "REJECTED", "-"  # 끝까지 못 가면(LLM 실패·예상 못한 오류) failed 로 센다
+    outcome, tool, keys, reason = "REJECTED", "-", "-", "-"  # 끝까지 못 가면(LLM 실패·예상 못한 오류) failed 로 센다
     try:
         choice = llm.ask(company_id, "chat_tools", data, ToolChoice, usage=usage)
         tool = choice.tool if choice.tool in TOOLS else "-"  # 로그에는 아는 도구 이름만
+        if tool != "-":  # 인자는 키 이름 중 그 도구가 아는 것만 로그에 (값·모르는 키는 남기지 않는다)
+            keys = ",".join(sorted(k for k in choice.args if k in TOOLS[tool][0].model_fields)) or "-"
         outcome, result = run(db, user, choice, today)
+        if outcome == "REJECTED":  # run 이 끝난 뒤에만 정한다(run 이 예외를 내면 이유를 지어내지 않는다)
+            reason = "unknown_tool" if tool == "-" else "invalid_args"
         return result
     finally:
         tokens = usage.get("tokens_in", 0)
         db.rollback()  # 조회 중 DB 오류로 세션이 깨졌어도 통계를 쓸 수 있게 (도구는 읽기만 해 되돌릴 쓰기가 없다). 원래 오류는 그대로 올라간다
         chat_guide.add(db, company_id, today, **{_COLUMN[outcome]: 1, "tokens_in": tokens})
-        _log(company_id, outcome, tool, tokens)
+        _log(company_id, outcome, tool, tokens, keys, reason)
