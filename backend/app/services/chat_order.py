@@ -130,6 +130,7 @@ class Channel:
     msg_not_allowed: str  # allowed 가 거절했을 때 문장
     msg_no_lines: str  # 고른 줄이 하나도 없을 때 문장
     llm_fields: tuple[str, ...]  # 후보마다 LLM 에 보내는 칸
+    msg_all_in_order: str = ""  # 추천 후보가 전부 이미 발주서에 있어 고를 게 없을 때 문장. 빈 글이면 쓰지 않는다(슬랙은 기존 문장 그대로)
     skip_approved: bool = False  # True 면 승인됨(APPROVED) 발주서에 든 품목을 제안에서 빼고 확정에서 다시 막는다. 슬랙은 False(동작 그대로)
 
 
@@ -139,6 +140,7 @@ WEB = Channel("web_order", "web:chat-order", "chat-order-web", _active_user,
               "지금 계정으로는 발주 초안을 만들 수 없어요.",
               "어떤 품목을 몇 개 발주할지 알아듣지 못했어요. 예: '1번 3박스, 2번 빼고' 또는 '전부'.",
               ("n", "name", "sku", "order_unit", "unit", "recommended_units"),
+          msg_all_in_order="추천 품목이 모두 이미 발주서에 있어서 새로 만들 게 없어요.",
           skip_approved=True)  # 웹: 번호·품목명·SKU·추천 수량·단위만, 이미 발주서에 든 품목은 거른다
 llm.PROMPTS[WEB.name] = llm.PROMPTS["slack_order"]  # 같은 지시문. 로그의 purpose 만 다르다
 
@@ -258,7 +260,8 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
             notes.append(f"{line.n}번{who(line.n)}: {NOTE[reason]}")
     if not picked:
         _out("PROPOSE", "NO_LINES", company_id, user_id, channel=channel)
-        return Reply("\n".join([channel.msg_no_lines, *notes]), outcome="NO_LINES")
+        all_in_order = bool(channel.msg_all_in_order) and all(c["draft"] or (channel.skip_approved and c["approved"]) for c in items)  # 추천 전체가 전부 이미 발주서에 있음
+        return Reply("\n".join([channel.msg_all_in_order if all_in_order else channel.msg_no_lines, *notes]), outcome="NO_LINES")
 
     exp = int((at + timedelta(minutes=CONFIRM_MINUTES)).timestamp())
     token = _seal({"u": user_id, "c": company_id, "day": today.isoformat(), "exp": exp,
