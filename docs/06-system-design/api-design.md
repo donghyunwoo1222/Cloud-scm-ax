@@ -40,7 +40,7 @@
 | F1 | POST /auth/otp/verify, POST /auth/otp/resend | 관리자 로그인 메일 인증코드 확인·재발송. 임시 토큰은 otp_pending 쿠키(브라우저가 이 경로에만 자동으로 보냄) (#179) | 비밀번호 단계를 통과한 관리자 |
 | F1 | GET /me | 내 정보·회사·역할 | 둘 다 |
 | 자동화 슬랙 연결 | GET /slack/link, POST /slack/link/code, POST /slack/link/unlink | 내 슬랙 연결 상태, 6자리 연결 코드 발급(10분, 원문은 응답에만), 연결 해제. 자기 연결만 다루고 회사·사용자는 토큰에서만. 슬랙이 꺼져 있으면 발급은 503 `SLACK_DISABLED`, 이미 연결이면 409 `SLACK_ALREADY_LINKED`, 해제는 언제나 된다 (#197) | 둘 다 |
-| 자동화 챗봇 조회 도구 | POST /chat/tools | 챗봇이 LLM 으로 읽기 전용 조회 도구와 인자만 고르고, 서버가 검사·실행·표 작성을 맡는다(조회 결과는 LLM 에 돌려보내지 않는다, #388). 스위치 CHAT_GUIDE_ENABLED·LLM 스위치 | 둘 다 |
+| 자동화 챗봇 조회 도구 | POST /chat/tools | 챗봇이 LLM 으로 읽기 전용 조회 도구와 인자만 고르고, 서버가 검사·실행·표 작성을 맡는다(조회 결과는 LLM 에 돌려보내지 않는다, #388). 선택 본문 `with_guide`(기본 false)를 켜면 사용법 질문(GUIDE)에 안내 답까지 한 응답으로 준다(아래 "조회 도구 챗봇 with_guide"). 스위치 CHAT_GUIDE_ENABLED·LLM 스위치 | 둘 다 |
 | 자동화 챗봇 발주(웹) | POST /chat/orders, POST /chat/orders/confirm, POST /chat/orders/cancel | 슬랙 채팅 발주와 같은 제안 → 확정 → 취소를 웹 채널로 부른다(#314). **발주서 초안(DRAFT)만** 만들고 승인·발주는 하지 않는다. 스위치 `CHAT_GUIDE_ENABLED` 와 `CHAT_ORDER_ENABLED` 둘 다 켜져야 하고(꺼지면 503 `CHAT_DISABLED`) LLM 스위치·한도도 적용된다. 요청 `/chat/orders` `{"question": "글"}` → 응답 `{"outcome": "OK\|NO_LINES\|NO_ITEMS\|NOT_LINKED\|LLM_*", "message": 요약·제외 사유 글, "lines": [{"n", "product", "quantity"}], "token": 확인 토큰\|null, "expires_at": 시각\|null}`(제안만 LLM 호출, 아무것도 저장하지 않음, 토큰 30분). 요청 `/confirm`·`/cancel` `{"token": "…"}` → 확정 응답 `{"outcome", "message", "purchase_orders": [{"id", "po_number", "path"}]}`, 취소 응답 `{"outcome", "message"}`. 같은 토큰은 한 번만(nonce). **이미 발주서에 든 품목 거르기(웹만)**: 제안에서 승인됨(APPROVED) 발주서에 든 품목은 "이미 승인된 발주서에 있어 제외했어요" 사유와 함께 `message`에 적고 `lines`에서 뺀다. 확정은 잠금 뒤 같은 품목이 다른 작성 중·승인됨 발주서에 있으면 `outcome` `BLOCKED_ALREADY_IN_ORDER`(같은 업체 초안 중복은 `BLOCKED_DUPLICATE_ITEM`)로 막고 만든 초안과 1회용 키를 되돌린다(HTTP 는 200, 코드로 분기). 슬랙 동작은 그대로 | 둘 다 |
 | 자동화 안내 챗봇 | POST /chat/guide, GET /chat/guide/toc, POST /chat/guide/feedback | 사용 안내서(`backend/app/guide/guide.md`)만 근거로 사용법 질문에 답한다(#199). 아래 "안내 챗봇" 참고. 목차는 LLM 을 부르지 않고 스위치가 꺼져도 응답한다 | 둘 다 |
 | 자동화 슬랙 받는 문 | POST /slack/events | 슬랙 Events API 가 부르는 경로(배포용, 개발은 Socket Mode 워커). 로그인 대신 슬랙 서명(`X-Slack-Signature`, 5분 넘은 시각 거부)을 원문 본문으로 검증하고 실패하면 401 `SLACK_BAD_SIGNATURE`. 슬랙이 꺼져 있거나 서명 키가 없으면 404. `url_verification` 은 challenge 를 돌려주고, 나머지는 바로 200 을 보낸 뒤 뒤에서 처리한다(3초 안에 답, event_id 로 한 번만). DM "연결 123456" → 연결 코드 확인. 연결된 사용자의 그 밖의 글은 채팅 발주(`chat_order.propose`)로 보내 요약 + [확인][취소] 버튼으로 답한다("취소"·"도움말"은 서버가 직접 답하고 LLM 을 부르지 않으며, 사람별 분당 3회 제한은 서버 메모리). 회사는 `slack_links` 행에서만 (#197) | 슬랙(서명) |
@@ -213,6 +213,15 @@
 - 검사 순서와 오류: 스위치 `CHAT_GUIDE_ENABLED=false` → 503 `CHAT_DISABLED` / 같은 사용자의 1분 6번째 → 429 `CHAT_RATE_LIMITED`(`details.retry_after_seconds`, 서버 메모리) / 질문·이전 질문에 이메일·휴대전화·지역번호 전화(구분자 있을 때)·주민번호(하이픈 있을 때) 모양 → 422 `CHAT_PII_BLOCKED`(`details`에 위치·종류만, 원문 없음) / 회사 오늘 상한 → 429 `CHAT_DAILY_LIMIT`(`details.limit`) / LLM 실패 → 503 `LLM_UNAVAILABLE`(`details.reason`은 #180 그대로). 화면은 모두 안내 문장과 목차 링크로 처리한다.
 - 챗봇 호출도 LLM 공통 한도(`LLM_DAILY_CALLS_PER_COMPANY`, 재시도 포함·월 예산)에 함께 센다. 챗봇 상한 100이면 재시도까지 최대 300번이므로 켤 때 공통 한도를 그 이상으로 올린다.
 - `GET /chat/guide/toc` 응답 `{"enabled": 챗봇 스위치와 LLM 이 모두 켜졌는지, "items": [{"id", "title", "path", "target", "status"}]}`.
+
+### 조회 도구 챗봇 with_guide
+
+- `POST /chat/tools` 본문 `{"question", "history": [...], "with_guide": false}`. `with_guide`(참·거짓, 기본 false)가 없거나 false 면 동작·응답·통계가 이전과 같다(응답 `{kind, message, result, candidates}`).
+- `with_guide=true` 이고 도구 분류가 `GUIDE` 일 때만 같은 요청에서 안내 답(LLM 두 번째 호출, `/chat/guide` 와 같은 지시문·같은 서버 재검사)까지 준다: `{kind: "GUIDE", message, result: null, candidates: [], guide: {kind: ANSWER|NOT_FOUND|DATA_QUESTION, answer, sources: [{id, title, path}]}}`. `guide` 는 `/chat/guide` 응답과 같은 모양이고 `message` 는 `guide.answer` 와 같다. TOOL·NEED_INFO·UNSUPPORTED 는 `with_guide` 와 무관하게 그대로다(`guide` 칸 없음).
+- 한도: 사용자 분당 한도 1칸, 회사 하루 상한 1칸, 통계 1칸(안내 결과에 해당하는 칸 하나: answered / not_found / data_question 중 하나. GUIDE → data_question 을 따로 올리지 않아 `requests = answered + not_found + data_question + failed` 가 유지된다). `tokens_in` 은 두 호출의 합.
+- LLM 자체의 하루 호출 수(`LLM_DAILY_CALLS_PER_COMPANY`, `llm._reserve`)는 이 경우 요청 하나에 **2번** 줄어든다. 분당 한도·회사 상한과 따로 센다.
+- 시간: 두 번째 호출은 `LLM_DEADLINE_SECONDS` 에서 첫 호출이 쓴 시간을 뺀 나머지만 쓴다(`llm.ask(deadline=)`). 남은 시간이 없거나 두 번째가 실패하면 질문을 버리지 않고 `{kind: "GUIDE", message: <고정 안내: 사용 안내 챗봇이나 사용 가이드 목차에서 확인>, guide: null}` 로 200 을 주고 `failed` 로 센다.
+- 안내 LLM 에 보내는 것은 `/chat/guide` 와 같다: 질문과 이전 질문·알려진 근거 ID 뿐(#256).
 
 ### 안내 챗봇 피드백 (#199 PR4)
 
