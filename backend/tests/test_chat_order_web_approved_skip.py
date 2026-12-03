@@ -7,8 +7,6 @@
 from dataclasses import replace  # 슬랙 채널 복사본
 from datetime import UTC, datetime  # 슬랙 채널 직접 호출용 시각
 
-from sqlalchemy import select  # 조회
-
 from app.services import chat_order  # 채널 중립 서비스(슬랙 채널 불변 확인)
 from tests.helpers import login_as  # 로그인
 from tests.test_chat_order_web import (  # noqa: F401  (fixture 포함)
