@@ -28,6 +28,12 @@ class ChatGuideRequest(BaseModel):
     history: list[ChatTurn] = Field(default_factory=list, max_length=10)  # 최근 이전 질문 10개까지 (넘으면 화면이 새 대화 안내)
 
 
+class ChatToolsRequest(ChatGuideRequest):
+    """조회 도구 챗봇 질문. with_guide=true 면 사용법 질문(GUIDE)일 때 안내 답까지 한 요청으로 준다(기본 false: 지금 동작 그대로)."""
+
+    with_guide: bool = False
+
+
 class ChatFeedbackRequest(BaseModel):
     """ANSWER 답 하나에 대한 "도움이 됐어요(true) / 아니에요(false)". 질문·답 글, 출처 ID, 회사는 받지 않는다(모르는 칸이면 422)."""
 

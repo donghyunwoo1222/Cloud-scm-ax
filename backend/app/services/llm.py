@@ -164,13 +164,14 @@ def _add_cost(cost_usd: float) -> None:
 
 
 def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
-        reference: str | None = None, usage: dict | None = None) -> LLMOutput:
+        reference: str | None = None, usage: dict | None = None, deadline: float | None = None) -> LLMOutput:
     """purpose 의 지시문으로 data 를 LLM 에 보내고, schema 를 통과한 결과만 돌려준다. 실패는 모두 LLMUnavailable(503).
 
     company_id 는 호출하는 API 가 로그인 토큰에서 얻은 값(user.company_id)만 넘긴다. 요청 본문 값을 넘기면 안 된다(데이터 원칙 1).
     data 는 dict·list 등 JSON 으로 바꿀 수 있는 값. 결과는 "제안"이므로 기능 쪽이 서버 규칙으로 다시 검사하고 사용자 확인을 받는다.
     reference: 우리가 쓴 참고 문서(예: 사용 안내서, #199). 믿을 수 있는 글이라 system 에 넣고 입력 상한(data 크기)에는 세지 않는다.
     usage: 넘기면 끝난 뒤 {"tokens_in": 재시도까지 합친 입력 토큰 수} 를 채운다(실패해도 채운다).
+    deadline: 이 호출에 쓸 수 있는 남은 시간(초) 상한. 설정의 마감(LLM_DEADLINE_SECONDS)보다 길게는 못 한다. 안 넘기면 설정값 그대로(#314 후속: 한 요청에서 두 번 부를 때).
     """
     instruction = PROMPTS[purpose]  # 등록 안 된 목적은 코드 실수라 KeyError 로 바로 드러낸다
     if reference is not None:  # 참고 문서는 지시와 같은 system 쪽에, 데이터 구분자와 다른 이름표로 넣는다
@@ -188,7 +189,7 @@ def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
         system = (f"{instruction}\n\n{GUARD.format(tag=tag)}\n"
                   f"{json.dumps(schema.model_json_schema(), ensure_ascii=False)}")  # 지시와 스키마는 system 에만
         user = f"<{tag}>\n{payload}\n</{tag}>"  # 사용자 데이터는 user 에만
-        deadline = settings.llm_deadline_seconds
+        deadline = settings.llm_deadline_seconds if deadline is None else min(settings.llm_deadline_seconds, deadline)
         waits = [settings.llm_retry_wait_seconds * 2**i for i in range(settings.llm_max_retries)]  # 0.5, 1, 2…
         while True:
             remaining = deadline - (now() - started)

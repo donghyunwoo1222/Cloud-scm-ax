@@ -268,18 +268,23 @@ def ask_guide(db: Session, company_id: int, user_id: int, question: str, history
         _log(company_id, "CHAT_DAILY_LIMIT")
         raise AppError(429, "CHAT_DAILY_LIMIT", "오늘 회사의 챗봇 질문 수를 모두 썼습니다. 사용 가이드 목차를 확인해 주세요.",
                        {"limit": settings.chat_guide_daily_per_company})
-    data = {  # LLM 에 보내는 데이터 전부: 질문과 이전 질문·근거 ID (회사 데이터·이전 답변 없음)
-        "question": question,
-        "history": [{"question": t["question"], "sources": [s for s in t["sources"] if s in BY_ID]} for t in history],
-    }
     usage: dict = {}
     outcome = "failed"  # 아래에서 끝까지 못 가면(LLM 실패·예상 못한 오류) 실패로 센다
     try:
-        result = finalize(llm.ask(company_id, "chat_guide", data, GuideAnswer,
-                                  reference=select_context(question, history), usage=usage))
+        result = _answer(company_id, question, history, usage)
         outcome = _COLUMN[result["kind"]]
         return result
     finally:
         tokens = usage.get("tokens_in", 0)
         add(db, company_id, today, **{outcome: 1, "tokens_in": tokens})  # requests = answered + not_found + data_question + failed
         _log(company_id, outcome.upper(), tokens)
+
+
+def _answer(company_id: int, question: str, history: list[dict], usage: dict, deadline: float | None = None) -> dict:
+    """한도·개인정보 검사가 끝난 뒤의 LLM 호출 + 서버 재검사. /chat/guide 와 /chat/tools(with_guide)가 함께 쓴다. 통계는 부른 쪽이 센다."""
+    data = {  # LLM 에 보내는 데이터 전부: 질문과 이전 질문·근거 ID (회사 데이터·이전 답변 없음)
+        "question": question,
+        "history": [{"question": t["question"], "sources": [s for s in t["sources"] if s in BY_ID]} for t in history],
+    }
+    return finalize(llm.ask(company_id, "chat_guide", data, GuideAnswer,
+                            reference=select_context(question, history), usage=usage, deadline=deadline))

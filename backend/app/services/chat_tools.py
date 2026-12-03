@@ -449,8 +449,27 @@ def _log(company_id: int, outcome: str, tool: str = "-", tokens_in: int = 0, arg
              company_id, outcome, tool, arg_keys, reason, tokens_in)  # 코드·허용 목록의 이름·숫자만. 인자 값·사용자 글은 남기지 않는다
 
 
-def ask_tools(db: Session, user: User, question: str, history: list[dict]) -> dict:
-    """POST /chat/tools. 검사 순서는 안내 챗봇과 같다: 스위치 → 분당 한도 → 개인정보 → 회사 하루 상한 → LLM 1번 → 서버 실행."""
+def _guide_answer(company_id: int, question: str, history: list[dict], usage: dict, started: float):
+    """안내 답 한 번. (guide, 로그 코드, 통계 칸). 남은 시간이 없거나 LLM 이 실패하면 질문을 버리지 않고 고정 안내(guide=None)와 failed."""
+    remaining = settings.llm_deadline_seconds - (llm.now() - started)
+    if remaining > 0:
+        second: dict = {}  # llm.ask 가 usage 를 덮어쓰므로 따로 받아 첫 호출 토큰에 더한다
+        try:
+            guide = chat_guide._answer(company_id, question, history, second, deadline=remaining)
+            return guide, "GUIDE_" + guide["kind"], chat_guide._COLUMN[guide["kind"]]
+        except llm.LLMUnavailable:
+            pass  # 아래 고정 안내
+        finally:
+            usage["tokens_in"] = usage.get("tokens_in", 0) + second.get("tokens_in", 0)
+    return None, "GUIDE_FAILED", "failed"
+
+
+def ask_tools(db: Session, user: User, question: str, history: list[dict], with_guide: bool = False) -> dict:
+    """POST /chat/tools. 검사 순서는 안내 챗봇과 같다: 스위치 → 분당 한도 → 개인정보 → 회사 하루 상한 → LLM 1번 → 서버 실행.
+
+    with_guide=True 이고 결과가 GUIDE 면 같은 요청에서 안내 답(LLM 2번째)까지 준다. 분당 한도·회사 하루 상한·통계는 요청 전체에서 1칸이다
+    (LLM 자체의 하루 호출 수 llm._reserve 만 2번 줄어든다). 두 번째는 첫 호출에 쓰고 남은 시간만 쓴다.
+    """
     company_id = user.company_id  # 로그인 토큰의 회사만
     if not (settings.chat_guide_enabled and settings.chat_tools_enabled):
         raise chat_guide._disabled(company_id)
@@ -473,6 +492,8 @@ def ask_tools(db: Session, user: User, question: str, history: list[dict]) -> di
     data = {"question": question, "history": [t["question"] for t in history]}  # LLM 에 보내는 전부 (회사 데이터 없음)
     usage: dict = {}
     outcome, tool, keys, reason = "REJECTED", "-", "-", "-"  # 끝까지 못 가면(LLM 실패·예상 못한 오류) failed 로 센다
+    column = None  # 안내 답까지 준 요청만 통계 칸을 직접 정한다(GUIDE → data_question 으로 세지 않는다)
+    started = llm.now()
     try:
         choice = llm.ask(company_id, "chat_tools", data, ToolChoice, usage=usage)
         tool = choice.tool if choice.tool in TOOLS else "-"  # 로그에는 아는 도구 이름만
@@ -481,9 +502,13 @@ def ask_tools(db: Session, user: User, question: str, history: list[dict]) -> di
         outcome, result = run(db, user, choice, today)
         if outcome == "REJECTED":  # run 이 끝난 뒤에만 정한다(run 이 예외를 내면 이유를 지어내지 않는다)
             reason = "unknown_tool" if tool == "-" else "invalid_args"
+        elif with_guide and outcome == "GUIDE":
+            outcome = "REJECTED"  # 아래에서 끝까지 못 가면 failed 로 센다
+            result["guide"], outcome, column = _guide_answer(company_id, question, history, usage, started)
+            result["message"] = result["guide"]["answer"] if result["guide"] else GUIDE_TEXT
         return result
     finally:
         tokens = usage.get("tokens_in", 0)
         db.rollback()  # 조회 중 DB 오류로 세션이 깨졌어도 통계를 쓸 수 있게 (도구는 읽기만 해 되돌릴 쓰기가 없다). 원래 오류는 그대로 올라간다
-        chat_guide.add(db, company_id, today, **{_COLUMN[outcome]: 1, "tokens_in": tokens})
+        chat_guide.add(db, company_id, today, **{column or _COLUMN[outcome]: 1, "tokens_in": tokens})
         _log(company_id, outcome, tool, tokens, keys, reason)
