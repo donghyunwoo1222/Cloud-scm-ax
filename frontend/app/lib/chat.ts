@@ -1,5 +1,6 @@
 // 안내 챗봇(#199) 화면의 순수 함수와 타입. React·브라우저 저장소를 쓰지 않아 node --test 로 바로 시험한다.
 // 서버 계약: backend/app/api/chat.py, schemas/chat.py, services/chat_guide.py
+import type { OrderEntry } from "./chat-order.ts"; // 발주 초안 확인 카드(#314): 대화 칸에 함께 붙는다
 import type { ToolReply } from "./chat-tools.ts"; // 도구 결과 답(#388): 화면 목록의 한 칸에 함께 붙는다
 
 export const MAX_QUESTION = 500; // 질문 글자 수 상한 (서버 스키마와 같다)
@@ -16,7 +17,7 @@ export type Answer = { kind: "ANSWER" | "NOT_FOUND" | "DATA_QUESTION"; answer: s
 // 답 하나의 피드백 상태: 보내는 중 / 기록됨 / 실패(그 칸에만 보일 문장). 없으면 아직 안 누름
 export type Feedback = { state: "sending" | "done" } | { state: "error"; message: string };
 // 화면 목록의 대화 한 칸. reply 가 null 이면 아직 답을 기다리는 중("보내는 중…")
-export type Turn = { key: number; question: string; reply: Answer | null; tool?: ToolReply; feedback?: Feedback }; // tool 은 도구 경로의 답일 때만 (reply 는 그 안내 문장을 담은 Answer)
+export type Turn = { key: number; question: string; reply: Answer | null; tool?: ToolReply; order?: OrderEntry; feedback?: Feedback }; // order 는 발주 초안 제안의 확인 카드일 때만 (이 칸은 history 에 넣지 않는다) // tool 은 도구 경로의 답일 때만 (reply 는 그 안내 문장을 담은 Answer)
 // 서버에 보내는 이전 대화 한 칸: 질문과 출처 ID 만 (답 글은 절대 보내지 않는다)
 export type HistoryTurn = { question: string; sources: string[] };
 
@@ -24,7 +25,7 @@ export type HistoryTurn = { question: string; sources: string[] };
 // 예) [성공 A(출처 G-PO), 대기 B] → [{question:"A", sources:["G-PO"]}]
 export function buildHistory(turns: Turn[]): HistoryTurn[] {
   return turns
-    .filter((t) => t.reply !== null) // 답이 온 것만
+    .filter((t) => t.reply !== null && !t.order) // 답이 온 것만 (발주 초안 칸은 제외: 카드의 값과 토큰이 서버로 돌아가지 않게)
     .map((t) => ({ question: t.question, sources: (t.reply?.sources ?? []).map((s) => s.id) })) // 답 글은 버린다
     .slice(-MAX_TURNS); // 안전장치: 화면이 10개에서 입력을 막으므로 보통은 잘리지 않는다
 }
@@ -142,9 +143,10 @@ export const initialChat: ChatState = { turns: [], error: "", noInput: false };
 
 export type ChatAction =
   | { type: "SEND_START"; key: number; question: string } // 질문을 "보내는 중…"으로 붙이고 오류 줄을 비운다
-  | { type: "SEND_OK"; key: number; reply: Answer; tool?: ToolReply } // 그 질문에 답을 붙인다 (도구 답이면 tool 도)
+  | { type: "SEND_OK"; key: number; reply: Answer; tool?: ToolReply; order?: OrderEntry } // 그 질문에 답을 붙인다 (도구 답이면 tool 도)
   | { type: "SEND_FAIL"; key: number; error: string } // 그 질문을 빼고 오류 줄을 쓴다
   | { type: "DISABLED"; key: number; error: string } // SEND_FAIL + 입력창 숨김 (스위치·LLM 꺼짐)
+  | { type: "ORDER_SET"; key: number; order: OrderEntry } // 그 칸의 확인 카드 단계·결과만 바꾼다 (새 대화로 칸이 사라졌으면 무시)
   | { type: "NEW_CHAT" } // 대화와 오류 줄을 비운다 (입력 숨김은 그대로)
   | { type: "FEEDBACK_START"; key: number } // 그 답 칸만 "보내는 중" (오류 줄·입력 숨김은 건드리지 않는다)
   | { type: "FEEDBACK_OK"; key: number } // 그 답 칸만 "기록됨"
@@ -161,11 +163,13 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case "SEND_START":
       return { ...s, error: "", turns: [...s.turns, { key: a.key, question: a.question, reply: null }] };
     case "SEND_OK":
-      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply, tool: a.tool } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙지 않는다
+      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply, tool: a.tool, order: a.order } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙지 않는다
     case "SEND_FAIL":
       return { ...s, error: a.error, turns: s.turns.filter((t) => t.key !== a.key) };
     case "DISABLED":
       return { ...s, error: a.error, noInput: true, turns: s.turns.filter((t) => t.key !== a.key) };
+    case "ORDER_SET":
+      return { ...s, turns: s.turns.map((t) => (t.key === a.key && t.order ? { ...t, order: a.order } : t)) };
     case "NEW_CHAT":
       return { ...s, turns: [], error: "" };
     case "FEEDBACK_START":
