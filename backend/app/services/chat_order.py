@@ -20,8 +20,9 @@ import logging  # 사유 코드 한 줄
 import re  # 웹 기본 주소 모양 검사
 import secrets  # 요청마다 다른 nonce
 from collections import Counter  # 같은 번호가 두 번 나왔는지 세기
+from collections.abc import Callable  # 채널별 사용 가능 검사 함수
 from dataclasses import dataclass, field  # 돌려주는 값 묶음
-from datetime import date, datetime, timedelta  # 날짜·시각
+from datetime import UTC, date, datetime, timedelta  # 날짜·시각
 from typing import Literal  # 정해진 글자만
 
 from pydantic import Field, StrictInt  # LLM 출력 칸 검사
@@ -55,6 +56,7 @@ MSG_WRONG_USER = "요청한 사람만 확인할 수 있어요."
 MSG_EXPIRED = "확인 시간이 지났어요. 처음부터 다시 요청해 주세요."
 MSG_DONE = "이미 처리된 요청이에요."
 MSG_CHANGED = "품목 정보가 바뀌었어요. 처음부터 다시 요청해 주세요."
+MSG_MADE_WEB = "발주 초안을 만들었어요. 승인된 발주가 아니라 초안이에요. 승인은 발주서 화면에서 관리자가 해요."
 MSG_BLOCKED = "지금은 초안을 만들 수 없어요. 웹의 발주 추천 화면에서 확인해 주세요."
 NOTE = {  # 건너뛴 줄의 사유 (LLM 글이 아니라 고정 문장)
     "UNKNOWN_NUMBER": "목록에 없는 번호예요",
@@ -75,6 +77,9 @@ class Reply:
     token: str | None = None
     po_ids: list[int] = field(default_factory=list)
     outcome: str = ""
+    lines: list[dict] = field(default_factory=list)  # 제안한 줄 {n, product, quantity}. 웹 확인 카드용(슬랙 어댑터는 쓰지 않는다)
+    expires_at: datetime | None = None  # 토큰 만료 시각(웹 확인 카드용)
+    po_numbers: list[str] = field(default_factory=list)  # 만든 발주서 번호(po_ids 와 같은 순서)
 
 
 class _Line(llm.LLMOutput):
@@ -106,26 +111,56 @@ def _linked(db: Session, company_id: int, user_id: int) -> bool:
     ) is not None
 
 
-def _out(action: str, outcome: str, company_id: int, user_id: int, items: int = 0, po_ids: list[int] | None = None) -> None:
-    log.info("slack_order action=%s outcome=%s company_id=%s user_id=%s items=%s po_ids=%s", action, outcome, company_id, user_id, items, po_ids or [])
+def _active_user(db: Session, company_id: int, user_id: int) -> bool:
+    """웹 채널: 같은 회사의 활성 사용자이고 임시 비밀번호를 이미 바꿨는지. CurrentUser 가 이미 막지만 확정 때 DB 로 다시 본다."""
+    return db.scalar(select(User.id).where(User.id == user_id, User.company_id == company_id,
+                                           User.is_active.is_(True), User.must_change_password.is_(False))) is not None
 
 
-# ----- 확인 토큰: base64(내용).HMAC 서명. 새 환경변수 없이 SECRET_KEY 를 쓰고, 용도 접두어로 다른 해시와 섞이지 않게 한다 -----
+@dataclass(frozen=True)
+class Channel:
+    """채널마다 다른 부분만 모은다. 제안·확정·취소의 검사 규칙(번호·수량·토큰·nonce)은 모든 채널이 같다."""
 
-def _sign(body: str) -> str:
-    return hmac.new(settings.secret_key.encode(), f"chat-order:{body}".encode(), hashlib.sha256).hexdigest()
+    name: str  # 로그 머리말이자 LLM 목적(purpose) 이름
+    endpoint: str  # idempotency_keys endpoint. 채널마다 달라 nonce 가 서로 섞이지 않는다
+    sign_prefix: str  # 토큰 서명 용도 접두어. 다르면 한 채널의 토큰을 다른 채널에서 못 쓴다
+    allowed: Callable[[Session, int, int], bool]  # 이 채널에서 쓸 수 있는 사용자인지
+    msg_not_allowed: str  # allowed 가 거절했을 때 문장
+    msg_no_lines: str  # 고른 줄이 하나도 없을 때 문장
+    llm_fields: tuple[str, ...]  # 후보마다 LLM 에 보내는 칸
 
 
-def _seal(content: dict) -> str:
+SLACK = Channel("slack_order", ENDPOINT, "chat-order", _linked, MSG_NOT_LINKED, MSG_NO_LINES,
+                ("n", "name", "color", "size", "spec", "sku", "order_unit", "unit_factor", "recommended_units"))
+WEB = Channel("web_order", "web:chat-order", "chat-order-web", _active_user,
+              "지금 계정으로는 발주 초안을 만들 수 없어요.",
+              "어떤 품목을 몇 개 발주할지 알아듣지 못했어요. 예: '1번 3박스, 2번 빼고' 또는 '전부'.",
+              ("n", "name", "sku", "order_unit", "unit", "recommended_units"))  # 웹: 번호·품목명·SKU·추천 수량·단위만
+llm.PROMPTS[WEB.name] = llm.PROMPTS["slack_order"]  # 같은 지시문. 로그의 purpose 만 다르다
+
+
+def _out(action: str, outcome: str, company_id: int, user_id: int, items: int = 0, po_ids: list[int] | None = None,
+         channel: Channel | None = None) -> None:
+    log.info("%s action=%s outcome=%s company_id=%s user_id=%s items=%s po_ids=%s", (channel or SLACK).name,
+             action, outcome, company_id, user_id, items, po_ids or [])
+
+
+# ----- 확인 토큰: base64(내용).HMAC 서명. 새 환경변수 없이 SECRET_KEY 를 쓰고, 용도 접두어로 다른 해시·다른 채널과 섞이지 않게 한다 -----
+
+def _sign(body: str, prefix: str = "chat-order") -> str:
+    return hmac.new(settings.secret_key.encode(), f"{prefix}:{body}".encode(), hashlib.sha256).hexdigest()
+
+
+def _seal(content: dict, prefix: str = "chat-order") -> str:
     body = base64.urlsafe_b64encode(json.dumps(content, separators=(",", ":")).encode()).decode().rstrip("=")
-    return f"{body}.{_sign(body)}"
+    return f"{body}.{_sign(body, prefix)}"
 
 
-def _open(token: str) -> dict | None:
+def _open(token: str, prefix: str = "chat-order") -> dict | None:
     """서명이 맞고 모양이 올바르면 내용, 아니면 None. 비교는 compare_digest(시간 차로 추측 못 하게)."""
     try:
         body, sig = token.split(".")
-        if not hmac.compare_digest(_sign(body), sig):
+        if not hmac.compare_digest(_sign(body, prefix), sig):
             return None
         data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
         ok = (isinstance(data, dict) and all(type(data.get(k)) is int for k in ("u", "c", "exp")) and isinstance(data.get("day"), str)
@@ -159,30 +194,33 @@ def _moq_warning(item: dict, units: int) -> str:
     return f" ⚠ 최소 주문량 {moq:,}{item['order_unit']}보다 적어요" if moq is not None and units < moq else ""
 
 
-def propose(db: Session, company_id: int, user_id: int, text: str, today: date, at: datetime) -> Reply:
-    """사용자가 쓴 글 → 요약 글 + 확인 토큰. 아무것도 저장하지 않는다. company_id·user_id 는 슬랙 연결 행에서 온 값만 넘긴다."""
+def propose(db: Session, company_id: int, user_id: int, text: str, today: date, at: datetime,
+            channel: Channel = SLACK) -> Reply:
+    """사용자가 쓴 글 → 요약 글 + 확인 토큰. 아무것도 저장하지 않는다. company_id·user_id 는 슬랙 연결 행(웹은 로그인 토큰)에서 온 값만 넘긴다."""
     _aware(at)
-    if not _linked(db, company_id, user_id):
-        _out("PROPOSE", "NOT_LINKED", company_id, user_id)
-        return Reply(MSG_NOT_LINKED, outcome="NOT_LINKED")  # LLM 을 부르지 않는다
+    if not channel.allowed(db, company_id, user_id):
+        _out("PROPOSE", "NOT_LINKED", company_id, user_id, channel=channel)
+        return Reply(channel.msg_not_allowed, outcome="NOT_LINKED")  # LLM 을 부르지 않는다
     items = list_recommendations(company_id, db, today)["items"]
     if not items:
-        _out("PROPOSE", "NO_ITEMS", company_id, user_id)
+        _out("PROPOSE", "NO_ITEMS", company_id, user_id, channel=channel)
         return Reply(MSG_NO_ITEMS, outcome="NO_ITEMS")  # LLM 을 부르지 않는다
     cands = items[:MAX_LINES]  # 번호 n = 위치 + 1 (웹 목록 순서)
     data = {"message": text[:MAX_TEXT], "items": [
-        {"n": n, "name": c["product_name"], "color": c["color"], "size": c["size"], "spec": c["spec"],
-         "sku": c["product_sku"], "order_unit": c["order_unit"], "unit_factor": c["unit_factor"],
-         "recommended_units": c["recommended_order_units"]} for n, c in enumerate(cands, 1)]}
+        {k: v for k, v in {"n": n, "name": c["product_name"], "color": c["color"], "size": c["size"], "spec": c["spec"],
+                           "sku": c["product_sku"], "order_unit": c["order_unit"], "unit": c["unit"],
+                           "unit_factor": c["unit_factor"], "recommended_units": c["recommended_order_units"]}.items()
+         if k in channel.llm_fields}  # 채널이 허용한 칸만 (순서는 그대로)
+        for n, c in enumerate(cands, 1)]}
     db.rollback()  # 후보를 다 읽었다(읽기만 했다). LLM 을 기다리는 최대 20초 동안 DB 연결을 붙잡지 않게 돌려준다. 이 뒤로 db 를 쓰지 않는다
     try:
-        parsed = llm.ask(company_id, "slack_order", data, _Parsed)
+        parsed = llm.ask(company_id, channel.name, data, _Parsed)
     except llm.LLMUnavailable as exc:  # 한도·꺼짐·시간 초과·응답 오류 모두 같은 한 문장
-        _out("PROPOSE", f"LLM_{exc.reason}", company_id, user_id)
+        _out("PROPOSE", f"LLM_{exc.reason}", company_id, user_id, channel=channel)
         return Reply(MSG_UNAVAILABLE, outcome=f"LLM_{exc.reason}")
 
     repeated = {n for n, count in Counter(line.n for line in parsed.lines).items() if count > 1}  # 같은 번호가 둘이면 어느 쪽인지 알 수 없다
-    picked: list[tuple[dict, int]] = []  # (후보, 발주단위 수)
+    picked: list[tuple[dict, int, int]] = []  # (후보, 발주단위 수, 번호)
     def who(n: int) -> str:  # 어느 품목인지 알 수 있게 목록 안의 번호면 품목 표시를 붙인다
         return f" {_label(cands[n - 1])}" if 1 <= n <= len(cands) else ""
 
@@ -209,52 +247,57 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
             if reason is None and (units > rec * MULTIPLE or units * factor > MAX_QUANTITY):
                 reason = "TOO_MANY"
             if reason is None:
-                picked.append((item, units))
+                picked.append((item, units, line.n))
         if reason:
             notes.append(f"{line.n}번{who(line.n)}: {NOTE[reason]}")
     if not picked:
-        _out("PROPOSE", "NO_LINES", company_id, user_id)
-        return Reply("\n".join([MSG_NO_LINES, *notes]), outcome="NO_LINES")
+        _out("PROPOSE", "NO_LINES", company_id, user_id, channel=channel)
+        return Reply("\n".join([channel.msg_no_lines, *notes]), outcome="NO_LINES")
 
-    token = _seal({"u": user_id, "c": company_id, "day": today.isoformat(), "exp": int((at + timedelta(minutes=CONFIRM_MINUTES)).timestamp()),
-                   "nonce": secrets.token_urlsafe(12), "items": [[c["product_id"], units, c["unit_factor"]] for c, units in picked]})
+    exp = int((at + timedelta(minutes=CONFIRM_MINUTES)).timestamp())
+    token = _seal({"u": user_id, "c": company_id, "day": today.isoformat(), "exp": exp,
+                   "nonce": secrets.token_urlsafe(12), "items": [[c["product_id"], units, c["unit_factor"]] for c, units, _ in picked]},
+                  channel.sign_prefix)
     lines = ["이대로 발주 초안을 만들까요? (아직 만들지 않았어요)",
-             *[f"• {_label(c)} — {_shown(c, units)}{_moq_warning(c, units)}" for c, units in picked], *notes]
+             *[f"• {_label(c)} — {_shown(c, units)}{_moq_warning(c, units)}" for c, units, _ in picked], *notes]
     if len(items) > len(cands):
         lines.append(f"추천 {len(items):,}개 중 앞 {len(cands)}개만 다뤄요. 나머지는 웹에서 확인해 주세요.")
-    _out("PROPOSE", "OK", company_id, user_id, len(picked))
-    return Reply("\n".join(lines), token, outcome="OK")
+    _out("PROPOSE", "OK", company_id, user_id, len(picked), channel=channel)
+    return Reply("\n".join(lines), token, outcome="OK", expires_at=datetime.fromtimestamp(exp, UTC),
+                 lines=[{"n": n, "product": _label(c), "quantity": _shown(c, units)} for c, units, n in picked])
 
 
-def _check(db: Session, company_id: int, user_id: int, token: str, today: date | None, at: datetime | None, action: str) -> tuple[dict | None, Reply | None]:
+def _check(db: Session, company_id: int, user_id: int, token: str, today: date | None, at: datetime | None, action: str,
+           channel: Channel = SLACK) -> tuple[dict | None, Reply | None]:
     """confirm·cancel 공통 앞검사: 서명 → 같은 사람 → (확인만) 날짜·만료 → 아직 연결·활성. 통과하면 (내용, None), 아니면 (None, 안내)."""
-    data = _open(token)
+    data = _open(token, channel.sign_prefix)
     if data is None:
-        _out(action, "INVALID_TOKEN", company_id, user_id)
+        _out(action, "INVALID_TOKEN", company_id, user_id, channel=channel)
         return None, Reply(MSG_INVALID, outcome="INVALID_TOKEN")
     if (data["c"], data["u"]) != (company_id, user_id):  # 다른 사람이 눌렀다. nonce 는 건드리지 않는다
-        _out(action, "WRONG_USER", company_id, user_id)
+        _out(action, "WRONG_USER", company_id, user_id, channel=channel)
         return None, Reply(MSG_WRONG_USER, outcome="WRONG_USER")
     if today is not None and (data["day"] != today.isoformat() or at.timestamp() >= data["exp"]):  # 서울 날짜가 바뀌었거나 30분 지남
-        _out(action, "EXPIRED", company_id, user_id)
+        _out(action, "EXPIRED", company_id, user_id, channel=channel)
         return None, Reply(MSG_EXPIRED, outcome="EXPIRED")
-    if not _linked(db, company_id, user_id):  # 그사이 연결 해제·비활성
-        _out(action, "NOT_LINKED", company_id, user_id)
-        return None, Reply(MSG_NOT_LINKED, outcome="NOT_LINKED")
+    if not channel.allowed(db, company_id, user_id):  # 그사이 연결 해제·비활성
+        _out(action, "NOT_LINKED", company_id, user_id, channel=channel)
+        return None, Reply(channel.msg_not_allowed, outcome="NOT_LINKED")
     return data, None
 
 
-def confirm(db: Session, company_id: int, user_id: int, token: str, today: date, at: datetime) -> Reply:
+def confirm(db: Session, company_id: int, user_id: int, token: str, today: date, at: datetime,
+            channel: Channel = SLACK) -> Reply:
     """[확인] 버튼: 토큰 속 품목으로 초안을 만든다. 성공은 commit, 막힌 경우(AppError·마스터 변경)는 rollback 후 안내 글을 돌려준다(멱등 키와 초안이 한 트랜잭션).
     그 밖의 예외도 rollback 한 뒤 그대로 다시 올려, 키와 반쪽 발주서가 세션에 남지 않는다."""
     _aware(at)
-    data, early = _check(db, company_id, user_id, token, today, at, "CONFIRM")
+    data, early = _check(db, company_id, user_id, token, today, at, "CONFIRM", channel)
     if early:
         return early
     try:  # 키 잡기부터 commit 까지 어떤 예외가 나도 rollback 한다(키와 반쪽 발주서가 세션에 남지 않게)
-        if not idempotency.claim(db, company_id, ENDPOINT, data["nonce"]):  # 같은 토큰 두 번째 클릭, 또는 취소한 뒤
+        if not idempotency.claim(db, company_id, channel.endpoint, data["nonce"]):  # 같은 토큰 두 번째 클릭, 또는 취소한 뒤
             db.rollback()
-            _out("CONFIRM", "ALREADY_DONE", company_id, user_id)
+            _out("CONFIRM", "ALREADY_DONE", company_id, user_id, channel=channel)
             return Reply(MSG_DONE, outcome="ALREADY_DONE")
         lines = {pid: (units, factor) for pid, units, factor in data["items"]}
         prods = {p.id: p for p in db.scalars(select(Product).where(
@@ -271,23 +314,23 @@ def confirm(db: Session, company_id: int, user_id: int, token: str, today: date,
             PurchaseOrderItem.product_id.in_(lines)).order_by(PurchaseOrderItem.id)).scalars().all()
         if len(made) != len(lines) or any(m.quantity != lines[m.product_id][0] * lines[m.product_id][1] for m in made):  # 잠근 뒤 값이 승인한 수량과 같은지
             raise _Changed
-        text = _made_text(orders, made, prods)  # 새로 만든 줄과 품목 마스터에서만 만든다(사용자 글·토큰 내용은 되풀이하지 않는다). commit 전에 만든다
+        text = _made_text(orders, made, prods) if channel is SLACK else MSG_MADE_WEB  # 웹은 번호·링크를 칸으로 따로 준다. 새로 만든 줄과 품목 마스터에서만 만든다(사용자 글·토큰 내용은 되풀이하지 않는다). commit 전에 만든다
         db.commit()
     except _Changed:
         db.rollback()  # 멱등 키도 취소
-        _out("CONFIRM", "CHANGED", company_id, user_id, len(lines))
+        _out("CONFIRM", "CHANGED", company_id, user_id, len(lines), channel=channel)
         return Reply(MSG_CHANGED, outcome="CHANGED")
     except AppError as exc:  # 더 이상 추천 대상이 아님·비활성·이미 초안 등
         db.rollback()
-        _out("CONFIRM", f"BLOCKED_{exc.code}", company_id, user_id, len(lines))
+        _out("CONFIRM", f"BLOCKED_{exc.code}", company_id, user_id, len(lines), channel=channel)
         text = exc.message if exc.code == FOREIGN_SUPPLIER else MSG_BLOCKED  # 외화 업체는 업체 이름과 직접 작성 안내를 그대로 (#267, 고정 문장이라 사용자 글이 아니다)
         return Reply(text, outcome=f"BLOCKED_{exc.code}")
     except Exception:
         db.rollback()  # 예상 못 한 오류: 되돌리고 부르는 쪽(어댑터)이 알 수 있게 그대로 올린다
         raise
     po_ids = [o.id for o in orders]
-    _out("CONFIRM", "OK", company_id, user_id, len(lines), po_ids)
-    return Reply(text, po_ids=po_ids, outcome="OK")
+    _out("CONFIRM", "OK", company_id, user_id, len(lines), po_ids, channel=channel)
+    return Reply(text, po_ids=po_ids, outcome="OK", po_numbers=[o.po_number for o in orders])
 
 
 LINK_BASE = re.compile(r"https://[^\s|<>&]+")  # 링크를 깨는 문자(공백 | < > &)가 없는 https 주소만(아침 요약과 같은 https 규칙)
@@ -319,19 +362,19 @@ class _Changed(Exception):
     """승인한 내용과 지금 마스터가 달라졌다."""
 
 
-def cancel(db: Session, company_id: int, user_id: int, token: str) -> Reply:
+def cancel(db: Session, company_id: int, user_id: int, token: str, channel: Channel = SLACK) -> Reply:
     """[취소] 버튼: 같은 nonce 를 잡아 이후 [확인]이 안 되게 한다. 이미 처리됐으면 안내만."""
-    data, early = _check(db, company_id, user_id, token, None, None, "CANCEL")
+    data, early = _check(db, company_id, user_id, token, None, None, "CANCEL", channel)
     if early:
         return early
     try:
-        if not idempotency.claim(db, company_id, ENDPOINT, data["nonce"]):
+        if not idempotency.claim(db, company_id, channel.endpoint, data["nonce"]):
             db.rollback()
-            _out("CANCEL", "ALREADY_DONE", company_id, user_id)
+            _out("CANCEL", "ALREADY_DONE", company_id, user_id, channel=channel)
             return Reply(MSG_DONE, outcome="ALREADY_DONE")
         db.commit()
     except Exception:
         db.rollback()  # 예상 못 한 오류: 되돌리고 그대로 올린다
         raise
-    _out("CANCEL", "OK", company_id, user_id)
+    _out("CANCEL", "OK", company_id, user_id, channel=channel)
     return Reply("취소했어요. 아무것도 만들지 않았어요.", outcome="OK")
