@@ -129,3 +129,19 @@ test("보조 함수: 제외 줄 뽑기·만료 시각·오류 문구", () => {
   assert.equal(expiresText("bad"), null);
   assert.equal(orderErrorText({ status: 500, code: "X" }).off, false);
 });
+
+test("BLOCKED_ALREADY_IN_ORDER: 닫힌 카드, 서버 문장 + 다시 제안받기 + 발주서 목록 링크", async () => {
+  const run = createOrderRunner(fake([{ outcome: "BLOCKED_ALREADY_IN_ORDER", message: "A 볼펜은 이미 발주서에 있어요." }]).api);
+  const r = await run.act("1", ready(), "confirm");
+  assert.equal(r?.phase, "closed");
+  assert.equal(r?.result?.again, true);
+  assert.match(r?.result?.text ?? "", /A 볼펜은 이미 발주서에 있어요\./);
+  assert.deepEqual(r?.result?.links.map((l) => l.href), ["/purchase-orders"]);
+});
+
+test("BLOCKED_ALREADY_IN_ORDER: message 가 비면 기본 문구", async () => {
+  const run = createOrderRunner(fake([{ outcome: "BLOCKED_ALREADY_IN_ORDER", message: "" }]).api);
+  const r = await run.act("1", ready(), "confirm");
+  assert.match(r?.result?.text ?? "", /^이미 발주서에 든 품목이 있어요\./);
+  assert.equal(r?.result?.again, true);
+});

@@ -125,6 +125,10 @@ function settled(action: "confirm" | "cancel", r: ConfirmReply | CancelReply): S
       return { phase: "closed", result: { text: `품목 정보가 바뀌었거나 확인 정보가 올바르지 않아요. ${AGAIN}`, tone: "error", links: [], again: true } };
     case "WRONG_USER":
       return { phase: "closed", result: { text: "요청한 사람만 확인할 수 있어요.", tone: "error", links: [], again: false } };
+    case "BLOCKED_ALREADY_IN_ORDER": { // 이미 발주서에 든 품목: 같은 카드로는 성공할 수 없어 닫고, 새로 제안받게 한다 (서버 message 는 고정 문장)
+      const msg = typeof r?.message === "string" && r.message !== "" ? r.message : "이미 발주서에 든 품목이 있어요.";
+      return { phase: "closed", result: { text: `${msg} ${AGAIN}`, tone: "error", links: [{ key: "list", label: "발주서 목록", href: "/purchase-orders" }], again: true } };
+    }
     default: {
       const text = typeof r?.message === "string" && r.message !== "" ? r.message : "처리하지 못했어요. 발주 추천 화면에서 확인해 주세요.";
       return { phase: "closed", result: { text, tone: "error", links: [], again: false } };
