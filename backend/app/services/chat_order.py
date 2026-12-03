@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session  # DB 세션
 
 from app.config import settings  # SECRET_KEY
 from app.errors import AppError  # create_drafts 가 내는 오류
-from app.models import Product, PurchaseOrderItem, SlackLink, User  # 표
+from app.models import Product, PurchaseOrder, PurchaseOrderItem, SlackLink, User  # 표
 from app.schemas.common import MAX_QUANTITY  # 환산 후 수량 상한
 from app.schemas.recommendations import DraftCreate, DraftItemIn  # create_drafts 입력
 from app.services import idempotency, llm  # 중복 막기, LLM 공통 래퍼
@@ -57,6 +57,7 @@ MSG_EXPIRED = "확인 시간이 지났어요. 처음부터 다시 요청해 주�
 MSG_DONE = "이미 처리된 요청이에요."
 MSG_CHANGED = "품목 정보가 바뀌었어요. 처음부터 다시 요청해 주세요."
 MSG_MADE_WEB = "발주 초안을 만들었어요. 승인된 발주가 아니라 초안이에요. 승인은 발주서 화면에서 관리자가 해요."
+MSG_IN_ORDER = "이미 작성 중이거나 승인된 발주서에 있는 품목이 있어 초안을 만들지 않았어요. 발주서 화면에서 확인해 주세요."  # 웹 확정 차단 (BLOCKED_ALREADY_IN_ORDER·DUPLICATE_ITEM)
 MSG_BLOCKED = "지금은 초안을 만들 수 없어요. 웹의 발주 추천 화면에서 확인해 주세요."
 NOTE = {  # 건너뛴 줄의 사유 (LLM 글이 아니라 고정 문장)
     "UNKNOWN_NUMBER": "목록에 없는 번호예요",
@@ -65,6 +66,7 @@ NOTE = {  # 건너뛴 줄의 사유 (LLM 글이 아니라 고정 문장)
     "NOT_DIVISIBLE": "박스 품목이에요. 3박스처럼 박스 수로 보내 주세요",  # 낱개 수가 박스 입수로 나누어떨어지지 않을 때(예: 250개, 1박스=100개)
     "TOO_MANY": "추천 수량의 3배를 넘어요",
     "ALREADY_DRAFT": "이미 작성 중 발주서에 있어요",
+    "ALREADY_APPROVED": "이미 승인된 발주서에 있어 제외했어요",  # 웹만 (skip_approved)
 }
 
 
@@ -128,6 +130,7 @@ class Channel:
     msg_not_allowed: str  # allowed 가 거절했을 때 문장
     msg_no_lines: str  # 고른 줄이 하나도 없을 때 문장
     llm_fields: tuple[str, ...]  # 후보마다 LLM 에 보내는 칸
+    skip_approved: bool = False  # True 면 승인됨(APPROVED) 발주서에 든 품목을 제안에서 빼고 확정에서 다시 막는다. 슬랙은 False(동작 그대로)
 
 
 SLACK = Channel("slack_order", ENDPOINT, "chat-order", _linked, MSG_NOT_LINKED, MSG_NO_LINES,
@@ -135,7 +138,8 @@ SLACK = Channel("slack_order", ENDPOINT, "chat-order", _linked, MSG_NOT_LINKED, 
 WEB = Channel("web_order", "web:chat-order", "chat-order-web", _active_user,
               "지금 계정으로는 발주 초안을 만들 수 없어요.",
               "어떤 품목을 몇 개 발주할지 알아듣지 못했어요. 예: '1번 3박스, 2번 빼고' 또는 '전부'.",
-              ("n", "name", "sku", "order_unit", "unit", "recommended_units"))  # 웹: 번호·품목명·SKU·추천 수량·단위만
+              ("n", "name", "sku", "order_unit", "unit", "recommended_units"),
+          skip_approved=True)  # 웹: 번호·품목명·SKU·추천 수량·단위만, 이미 발주서에 든 품목은 거른다
 llm.PROMPTS[WEB.name] = llm.PROMPTS["slack_order"]  # 같은 지시문. 로그의 purpose 만 다르다
 
 
@@ -236,6 +240,8 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
             factor, rec = item["unit_factor"], item["recommended_order_units"]
             if item["draft"]:
                 reason = "ALREADY_DRAFT"
+            elif channel.skip_approved and item["approved"]:  # 추천 화면이 쓰는 approved_by_product 결과 (list_recommendations 가 붙여 준다)
+                reason = "ALREADY_APPROVED"
             elif line.amount is None:
                 units = rec
             elif line.amount <= 0:
@@ -314,6 +320,13 @@ def confirm(db: Session, company_id: int, user_id: int, token: str, today: date,
             PurchaseOrderItem.product_id.in_(lines)).order_by(PurchaseOrderItem.id)).scalars().all()
         if len(made) != len(lines) or any(m.quantity != lines[m.product_id][0] * lines[m.product_id][1] for m in made):  # 잠근 뒤 값이 승인한 수량과 같은지
             raise _Changed
+        if channel.skip_approved:  # 잠금을 잡은 채(commit 전, 사실상 승인됨 검사: 작성 중 중복은 create_drafts 가 이미 막는다 — 안전망) 같은 품목이 만든 줄 말고 다른 작성 중·승인됨 발주서에 있는지 다시 본다
+            clash = db.scalar(select(PurchaseOrderItem.id).join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id).where(
+                PurchaseOrder.company_id == company_id, PurchaseOrderItem.company_id == company_id,
+                PurchaseOrder.status.in_(("DRAFT", "APPROVED")), PurchaseOrderItem.product_id.in_(lines),
+                PurchaseOrderItem.id.not_in([m.id for m in made])).limit(1))
+            if clash is not None:
+                raise AppError(409, "ALREADY_IN_ORDER", MSG_IN_ORDER)  # 아래 except 가 초안·멱등 키를 되돌린다
         text = _made_text(orders, made, prods) if channel is SLACK else MSG_MADE_WEB  # 웹은 번호·링크를 칸으로 따로 준다. 새로 만든 줄과 품목 마스터에서만 만든다(사용자 글·토큰 내용은 되풀이하지 않는다). commit 전에 만든다
         db.commit()
     except _Changed:
@@ -323,7 +336,8 @@ def confirm(db: Session, company_id: int, user_id: int, token: str, today: date,
     except AppError as exc:  # 더 이상 추천 대상이 아님·비활성·이미 초안 등
         db.rollback()
         _out("CONFIRM", f"BLOCKED_{exc.code}", company_id, user_id, len(lines), channel=channel)
-        text = exc.message if exc.code == FOREIGN_SUPPLIER else MSG_BLOCKED  # 외화 업체는 업체 이름과 직접 작성 안내를 그대로 (#267, 고정 문장이라 사용자 글이 아니다)
+        text = (exc.message if exc.code == FOREIGN_SUPPLIER
+                else MSG_IN_ORDER if channel.skip_approved and exc.code in ("ALREADY_IN_ORDER", "DUPLICATE_ITEM") else MSG_BLOCKED)  # 외화 업체는 업체 이름과 직접 작성 안내를 그대로 (#267, 고정 문장이라 사용자 글이 아니다)
         return Reply(text, outcome=f"BLOCKED_{exc.code}")
     except Exception:
         db.rollback()  # 예상 못 한 오류: 되돌리고 부르는 쪽(어댑터)이 알 수 있게 그대로 올린다
