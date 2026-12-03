@@ -58,3 +58,4 @@ app.include_router(slack_link.router, prefix="/api/v1")  # 슬랙 연결 코드 
 app.include_router(slack_events.router, prefix="/api/v1")  # 슬랙 Events API 받는 문 (#197, 로그인 대신 서명 검증)
 app.include_router(supplier_reply.router, prefix="/api/v1")  # 공급업체 확인 링크 (#265, 로그인 대신 메일 링크 토큰)
 app.include_router(chat.router, prefix="/api/v1")  # 안내 챗봇 (#199, 기본 꺼짐)
+app.include_router(chat.tools_router, prefix="/api/v1")  # 챗봇 조회 도구 (읽기 전용, 기본 꺼짐)
