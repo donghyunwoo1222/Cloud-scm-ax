@@ -12,8 +12,10 @@
 사용법 질문(GUIDE) → data_question(다른 곳으로 안내), 서버가 거절한 도구 호출·LLM 실패 → failed.
 """
 
+import base64  # 서명 토큰 본문 읽기
+import hmac  # 서명 비교
 import logging  # 결과 코드 한 줄
-from datetime import date, timedelta  # 상대 기간 계산
+from datetime import UTC, date, datetime, timedelta  # 상대 기간·토큰 만료 계산
 from typing import Any, Literal  # 아무 JSON 값, 열거형 인자
 from urllib.parse import urlencode  # 화면 링크의 쿼리 글자
 
@@ -36,6 +38,7 @@ from app.models import Product, PurchaseOrder, Supplier, User  # 이름으로 �
 from app.pagination import PageParams  # 쪽 크기
 from app.services import (  # 기존 조회 서비스 (새 조회 로직을 만들지 않는다)
     chat_guide,
+    chat_order,
     inventory_status,
     llm,
     po_change_log,
@@ -51,12 +54,14 @@ from app.services.products import (  # 품목 검색 조건, 품목 표시 글�
     filter_product_search,
     product_label,
 )
-from app.services.tenant import scoped  # 회사 조건이 붙은 조회 시작점
+from app.services.tenant import get_owned, scoped  # 회사 조건이 붙은 상세·목록 조회
 
 log = logging.getLogger(__name__)
 
 MAX_ROWS = 10  # 한 번에 보여 주는 행 수. 나머지는 "화면에서 전체 보기"
 MAX_CANDIDATES = 10  # 되물을 때 보여 주는 후보 수
+PICK_PREFIX = "chat-tool-pick"  # 발주 확인 토큰 서명과 용도를 분리한다
+PICK_MINUTES = 10
 
 GUIDE_TEXT = "사용 방법 질문이에요. 사용 안내 챗봇이나 사용 가이드 목차에서 확인해 주세요."
 UNSUPPORTED_TEXT = "아직 챗봇이 조회할 수 없는 질문이에요. 메뉴의 화면에서 확인해 주세요."
@@ -65,9 +70,9 @@ REJECTED_TEXT = "질문을 조회 조건으로 바꾸지 못했어요. 조건을
 
 
 class NeedInfo(Exception):
-    """이름이 여러 개와 맞거나 하나도 안 맞을 때. 후보는 이름(표시 글자)만 담는다."""
+    """이름이 여러 개와 맞거나 하나도 안 맞을 때. 후보는 (표시 글자, 서버가 찾은 id)로 담는다."""
 
-    def __init__(self, message: str, candidates: list[str] | None = None):
+    def __init__(self, message: str, candidates: list[tuple[str, int]] | None = None):
         super().__init__(message)
         self.message, self.candidates = message, candidates or []
 
@@ -154,7 +159,7 @@ class OrderLogArgs(Args):
 # ----- 이름으로 찾기 (여러 개면 되묻는다) -----
 
 def _one(rows: list, exact: list, label, kind: str, term: str):
-    """정확히 같은 것이 하나면 그것, 아니면 부분 일치가 하나일 때만. 0개·여러 개는 NeedInfo(후보 이름만)."""
+    """정확히 같은 것이 하나면 그것, 아니면 부분 일치가 하나일 때만. 0개·여러 개는 NeedInfo."""
     if len(exact) == 1:
         return exact[0]
     if len(rows) == 1:
@@ -162,7 +167,7 @@ def _one(rows: list, exact: list, label, kind: str, term: str):
     if not rows:
         raise NeedInfo(f"'{term}'에 맞는 {kind}을(를) 찾지 못했어요. 이름을 확인해 주세요.")
     raise NeedInfo(f"'{term}'에 맞는 {kind}이(가) 여러 개예요. 어느 것인지 골라 다시 물어봐 주세요.",
-                   [label(r) for r in rows[:MAX_CANDIDATES]])
+                   [(label(r), r.id) for r in rows[:MAX_CANDIDATES]])
 
 
 def find_product(db: Session, company_id: int, term: str) -> Product:
@@ -180,7 +185,9 @@ def find_supplier(db: Session, company_id: int, term: str) -> Supplier:
     return _one(rows, exact, lambda s: s.name, "공급업체", term)
 
 
-def find_order(db: Session, company_id: int, term: str) -> PurchaseOrder:
+def find_order(db: Session, company_id: int, term: str, *, ref_id: int | None = None) -> PurchaseOrder:
+    if ref_id is not None:
+        return get_owned(company_id, db, PurchaseOrder, ref_id)
     stmt = scoped(company_id, PurchaseOrder)  # 우리 회사 발주서만
     exact = list(db.scalars(stmt.where(PurchaseOrder.po_number == term).limit(2)))
     rows = list(db.scalars(stmt.where(PurchaseOrder.po_number.icontains(term, autoescape=True))
@@ -277,13 +284,15 @@ def run_recommendations(db, user, today, a: LimitArgs) -> dict:
     return _table("recommendations", out[:a.limit], f"지금 발주를 추천하는 품목은 {len(out)}개예요.", "/recommendations", len(out))
 
 
-def _supplier_id(db, user, term):
+def _supplier_id(db, user, term, ref_id):
+    if ref_id is not None:  # 서명된 번호도 현재 로그인 회사에 속하는지 다시 확인한다
+        return get_owned(user.company_id, db, Supplier, ref_id).id
     return find_supplier(db, user.company_id, term).id if term else None
 
 
-def run_orders(db, user, today, a: OrderArgs) -> dict:
+def run_orders(db, user, today, a: OrderArgs, *, ref_id: int | None = None) -> dict:
     wanted = a.status  # 고른 발주 상태 (읽기만 한다. 지역 변수는 위 run_stock 과 같은 이유)
-    supplier_id = _supplier_id(db, user, a.supplier)
+    supplier_id = _supplier_id(db, user, a.supplier, ref_id)
     orders, meta = purchase_orders.list_orders(user.company_id, db, PageParams(page=1, page_size=a.limit), supplier_id,
                                                a.status, a.po_number, a.receipt_due)
     names = dict(db.execute(scoped(user.company_id, Supplier).with_only_columns(Supplier.id, Supplier.name).where(
@@ -297,8 +306,8 @@ def run_orders(db, user, today, a: OrderArgs) -> dict:
                   _query("/purchase-orders", status=wanted, receipt_due=a.receipt_due), meta["total"])
 
 
-def run_counts(db, user, today, a: CountArgs) -> dict:
-    counts = purchase_orders.status_counts(user.company_id, db, _supplier_id(db, user, a.supplier), None, a.receipt_due)
+def run_counts(db, user, today, a: CountArgs, *, ref_id: int | None = None) -> dict:
+    counts = purchase_orders.status_counts(user.company_id, db, _supplier_id(db, user, a.supplier, ref_id), None, a.receipt_due)
     out = [{"status": STATUS_NAMES[code], "count": n} for code, n in counts.items()]
     return _table("po_status_counts", out, f"조건에 맞는 발주서는 모두 {sum(counts.values())}건이에요.",
                   _query("/purchase-orders", receipt_due=a.receipt_due), len(out))
@@ -316,8 +325,11 @@ def run_sales(db, user, today, a: SalesArgs) -> dict:
                   _query("/sales-analytics", days=a.days, q=a.product), len(out))
 
 
-def run_movements(db, user, today, a: MovementArgs) -> dict:
-    product_id = find_product(db, user.company_id, a.product).id if a.product else None
+def run_movements(db, user, today, a: MovementArgs, *, ref_id: int | None = None) -> dict:
+    if ref_id is not None:
+        product_id = get_owned(user.company_id, db, Product, ref_id).id
+    else:
+        product_id = find_product(db, user.company_id, a.product).id if a.product else None
     start, end = period_range(a.period, today) if a.period else (None, None)
     rows, meta = stock.list_movements(user.company_id, db, PageParams(page=1, page_size=a.limit), product_id,
                                       [a.movement_type] if a.movement_type else None, start, end)
@@ -346,8 +358,8 @@ def _log_value(field: str, value):
     return HIDDEN
 
 
-def run_change_log(db, user, today, a: OrderLogArgs) -> dict:
-    order = find_order(db, user.company_id, a.po_number)
+def run_change_log(db, user, today, a: OrderLogArgs, *, ref_id: int | None = None) -> dict:
+    order = find_order(db, user.company_id, a.po_number, ref_id=ref_id)
     rows, meta = po_change_log.list_changes(user.company_id, db, order.id, PageParams(page=1, page_size=a.limit))
     out = [{"changed_at": r["created_at"].isoformat(timespec="minutes"), "field": r["field"],
             "old_value": _log_value(r["field"], r["old_value"]), "new_value": _log_value(r["field"], r["new_value"]),
@@ -362,8 +374,8 @@ def run_suppliers(db, user, today, a: SupplierArgs) -> dict:
     return _table("suppliers", out, f"공급업체는 {meta['total']}곳이에요.", "/suppliers", meta["total"])
 
 
-def run_email_log(db, user, today, a: OrderLogArgs) -> dict:
-    order = find_order(db, user.company_id, a.po_number)
+def run_email_log(db, user, today, a: OrderLogArgs, *, ref_id: int | None = None) -> dict:
+    order = find_order(db, user.company_id, a.po_number, ref_id=ref_id)
     rows, meta = po_mail.list_attempts(user.company_id, db, order.id, PageParams(page=1, page_size=a.limit))
     out = [{"sent_at": r["created_at"].isoformat(timespec="minutes"), "kind": r["kind"], "result": r["result"],
             "sent_by_name": r["sent_by_name"]} for r in rows]  # 받는 주소(to_address)는 넣지 않는다
@@ -382,6 +394,32 @@ TOOLS = {  # 도구 이름 → (인자 모델, 실행 함수)
     "suppliers": (SupplierArgs, run_suppliers),
     "po_email_log": (OrderLogArgs, run_email_log),
 }
+
+
+class _PickClaims(BaseModel):
+    """서명 본문 전용. LLM 의 Args 에는 참조 번호를 허용하지 않는다."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    u: int
+    c: int
+    exp: int
+    tool: Literal["movements", "purchase_orders", "po_status_counts", "po_change_log", "po_email_log"]
+    args: dict[str, Any]
+    ref_id: int = Field(gt=0, le=2**63 - 1)
+
+
+def _open_pick(token: str, user: User) -> tuple[_PickClaims, Args]:
+    """용도·서명·본문·로그인 정보·만료를 확인하고 같은 도구 인자 검사로 보낸다."""
+    try:
+        body, sig = token.split(".")
+        if hmac.compare_digest(chat_order._sign(body, PICK_PREFIX).encode(), sig.encode()):  # 비ASCII 입력도 같은 오류로 처리
+            claims = _PickClaims.model_validate_json(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+            if (claims.u, claims.c) == (user.id, user.company_id) and datetime.now(UTC).timestamp() < claims.exp:
+                return claims, TOOLS[claims.tool][0].model_validate(claims.args)
+    except ValueError:
+        pass  # 입력값이나 검증 예외를 응답에 싣지 않는다
+    raise AppError(400, "CHAT_PICK_INVALID", "선택 정보가 올바르지 않거나 시간이 지났어요. 다시 질문해 주세요.")
 
 
 # ----- LLM 출력과 지시문 -----
@@ -441,7 +479,31 @@ def run(db: Session, user: User, choice: ToolChoice, today: date) -> tuple[str, 
     try:
         return "TOOL", _reply("TOOL", TITLES[choice.tool], handler(db, user, today, args))
     except NeedInfo as exc:
-        return "NEED_INFO", _reply("NEED_INFO", exc.message, candidates=exc.candidates)
+        reply = _reply("NEED_INFO", exc.message, candidates=[label for label, _ in exc.candidates])
+        if exc.candidates:
+            claims = {"u": user.id, "c": user.company_id, "tool": choice.tool, "args": args.model_dump(exclude_unset=True),
+                      "exp": int((datetime.now(UTC) + timedelta(minutes=PICK_MINUTES)).timestamp())}
+            reply["picks"] = [{"label": label, "pick": chat_order._seal({**claims, "ref_id": ref_id}, PICK_PREFIX)}
+                              for label, ref_id in exc.candidates]
+        return "NEED_INFO", reply
+
+
+def _check_enabled(company_id: int) -> None:
+    if not (settings.chat_guide_enabled and settings.chat_tools_enabled):
+        raise chat_guide._disabled(company_id)
+
+
+def pick_tool(db: Session, user: User, token: str) -> dict:
+    """서명에 담긴 후보를 현재 회사에서 다시 찾는다. 회사 일일 한도와 통계는 건드리지 않는다."""
+    _check_enabled(user.company_id)
+    if (wait := chat_guide.take_slot(user.id)) is not None:
+        raise AppError(429, "CHAT_RATE_LIMITED", f"질문이 너무 빨라요. {wait}초 뒤에 다시 물어봐 주세요.",
+                       {"retry_after_seconds": wait})
+    if not llm._enabled():  # 조회 도구와 같은 LLM 설정 스위치만 확인한다
+        raise llm.LLMUnavailable("DISABLED")
+    claims, args = _open_pick(token, user)
+    result = TOOLS[claims.tool][1](db, user, seoul_today(), args, ref_id=claims.ref_id)
+    return _reply("TOOL", TITLES[claims.tool], result)
 
 
 def _log(company_id: int, outcome: str, tool: str = "-", tokens_in: int = 0, arg_keys: str = "-", reason: str = "-") -> None:
@@ -471,8 +533,7 @@ def ask_tools(db: Session, user: User, question: str, history: list[dict], with_
     (LLM 자체의 하루 호출 수 llm._reserve 만 2번 줄어든다). 두 번째는 첫 호출에 쓰고 남은 시간만 쓴다.
     """
     company_id = user.company_id  # 로그인 토큰의 회사만
-    if not (settings.chat_guide_enabled and settings.chat_tools_enabled):
-        raise chat_guide._disabled(company_id)
+    _check_enabled(company_id)
     today = seoul_today()
     if (wait := chat_guide.take_slot(user.id)) is not None:
         chat_guide.add(db, company_id, today, limited=1)
