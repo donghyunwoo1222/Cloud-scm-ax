@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation"; // 지금 화면 경로 ("이 화
 import { KeyboardEvent, useEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
 
 import { ApiError, api } from "./api"; // 공통 API 호출 함수
-import { Answer, GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
+import { GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
 import { ToolBody } from "./chat-tool-card"; // 도구 결과 카드·되묻기 칩
-import { SendSource, ToolReply, toAnswer, toolsAreOff, viaTools } from "./chat-tools"; // 도구 경로 순수 함수
+import { SendSource, createAsker, sendErrorText } from "./chat-tools"; // 질문 보내기 흐름(도구 경로 → 안내 경로)과 오류 문장
 import { useSubmitLock } from "./submit-lock"; // 전송 중 연타 잠금
 
 // 안내 챗봇 패널. 대화는 이 컴포넌트의 React 상태(메모리)에만 있다: 새로고침하면 사라지고, 닫아도(hidden) 유지되고, 화면을 옮겨도 유지된다
@@ -32,7 +32,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   const fullNew = useRef<HTMLButtonElement>(null); // 10개 찼을 때의 [새 대화] 버튼
   const refocus = useRef(false); // 입력창이 사라질 때 포커스가 패널 안에 있었는지
   const toc = useRef<HTMLDetailsElement>(null); // 목차 ("목차 보기" 버튼이 여기로 옮긴다)
-  const toolsOff = useRef(false); // 도구 경로가 꺼져 있다고(503 CHAT_DISABLED) 한 번 알게 되면 이후 질문은 바로 /chat/guide (패널을 새로 열 때까지)
+  const [asker] = useState(() => createAsker((path, body) => api(path, { method: "POST", body }), { tools: "/chat/tools", guide: "/chat/guide" })); // 보내기 흐름. 도구 경로가 꺼져 있다고(503 CHAT_DISABLED) 알면 새 대화 전까지 바로 /chat/guide
   const feedbackBusy = useRef(new Set<number>()); // 피드백을 보내는 중인 답 칸 (같은 순간 두 번 눌러도 1번만)
 
   const doneCount = turns.filter((t) => t.reply !== null).length; // 답이 온 질문 수
@@ -55,35 +55,25 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   // 질문 하나를 보낸다. source: input(입력창) / toc(목차 [물어보기], 입력 중인 글을 건드리지 않고 안내 질문이라 바로 /chat/guide) / chip(되묻기 후보)
   async function send(question: string, source: SendSource) {
     const fromInput = source === "input";
+    if (source === "chip") (input.current ?? closeRef.current)?.focus(); // 누른 칩은 곧 꺼지므로 포커스가 body 로 빠지지 않게 입력창으로
     await lock.run(async () => {
       const history = buildHistory(turns); // 성공한 질문과 출처 ID 만
       const key = ++seq.current;
       dispatch({ type: "SEND_START", key, question }); // "보내는 중…" 으로 보이고 오류 줄을 비운다
       setTocOpen(false);
       try {
-        let tool: ToolReply | undefined; // 도구 경로의 답 (조회 결과·되묻기·지원 안 함)
-        let reply: Answer | undefined;
-        if (viaTools(source, toolsOff.current)) {
-          try {
-            const r = await api<ToolReply>("/chat/tools", { method: "POST", body: { question, history } });
-            if (r.kind !== "GUIDE") { tool = r; reply = toAnswer(r); } // GUIDE(사용 방법 질문)는 아래에서 기존 안내 답으로 이어 간다
-          } catch (e) {
-            if (!(e instanceof ApiError && toolsAreOff(e))) throw e; // 꺼짐 신호만 기존 흐름으로, 나머지 오류는 아래 공통 처리
-            toolsOff.current = true;
-          }
-        }
-        reply ??= await api<Answer>("/chat/guide", { method: "POST", body: { question, history } });
+        const { reply, tool } = await asker.ask({ question, history }, source); // 도구 경로 먼저, GUIDE·꺼짐이면 안내 경로
         refocus.current = panel.current?.contains(document.activeElement) ?? false; // 아직 입력창이 있을 때의 포커스 위치
         dispatch({ type: "SEND_OK", key, reply, tool }); // 답을 붙인다
         if (fromInput) setText(""); // 성공하면 입력창을 비운다
       } catch (e) {
-        if (!fromInput) setText((cur) => cur || question); // 입력창의 글은 그대로 두고, 목차에서 보낸 질문은 비어 있을 때만 돌려놓는다
+        if (source === "toc") setText((cur) => cur || question); // 입력창의 글은 그대로 두고, 목차에서 보낸 질문은 비어 있을 때만 돌려놓는다 (칩 이름은 입력창에 채우지 않는다)
         const like = e instanceof ApiError ? e : { status: 0, code: "NETWORK_ERROR" };
         if (hidesInput(like)) {
           refocus.current = panel.current?.contains(document.activeElement) ?? false;
-          dispatch({ type: "DISABLED", key, error: errorText(like) }); // 실패한 질문은 빼고 입력창을 숨긴다
+          dispatch({ type: "DISABLED", key, error: sendErrorText(like, source) }); // 실패한 질문은 빼고 입력창을 숨긴다
         } else {
-          dispatch({ type: "SEND_FAIL", key, error: errorText(like) }); // 실패한 질문은 목록에서 빼고 (서버에도 보내지 않는다) 오류 줄
+          dispatch({ type: "SEND_FAIL", key, error: sendErrorText(like, source) }); // 실패한 질문은 목록에서 빼고 (서버에도 보내지 않는다) 오류 줄
         }
       }
     });
@@ -118,6 +108,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   }
 
   function newChat() {
+    asker.newChat(); // 도구 경로 꺼짐 기억도 지운다
     dispatch({ type: "NEW_CHAT" }); // 목록·이전 대화·오류 줄을 비운다 (입력 중인 글과 입력 숨김은 남긴다)
     setTocOpen(true);
   }
@@ -167,8 +158,8 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
               <p className="chat-q">{t.question}{t.reply === null && <small> 보내는 중…</small>}</p>
               {t.reply && (
                 <div className="chat-a">
-                  {t.tool?.kind !== "TOOL" && <p className="chat-text">{t.reply.answer}</p>}{/* 조회 결과는 message 가 카드 제목과 같아 카드만 그린다 */}
-                  {t.tool && <ToolBody tool={t.tool} canAsk={canAsk} onPick={(n) => void send(n, "chip")} onNavigate={onNavigate} />}
+                  {!(t.tool?.kind === "TOOL" && t.tool.result) && <p className="chat-text">{t.reply.answer}</p>}{/* 조회 결과는 message 가 카드 제목과 같아 카드만 그린다 */}
+                  {t.tool && <ToolBody tool={t.tool} canAsk={canAsk && t.key === turns[turns.length - 1]?.key} onPick={(n) => void send(n, "chip")} onNavigate={onNavigate} />}
                   {t.reply.kind === "NOT_FOUND" && <button type="button" onClick={showToc}>목차 보기</button>}
                   {t.reply.sources.map((s) => {
                     const href = sourceHref(s.path); // 링크는 서버가 준 경로만, 사이트 안 경로일 때만

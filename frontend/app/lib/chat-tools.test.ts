@@ -40,7 +40,7 @@ test("toCard: 외부·위험 링크는 렌더링하지 않는다", () => {
   for (const bad of ["https://evil.com", "//evil.com", "javascript:alert(1)", "/\\evil.com", "/a\tb", " /inventory", "inventory", "", "data:text/html,x"]) {
     assert.equal(toCard(result({ link: bad })).linkHref, null, bad);
   }
-  assert.equal(toCard(result({ link: null as unknown as string })).linkHref, null);
+  assert.equal(toCard(result({ link: null })).linkHref, null);
   assert.equal(toCard(result({ link: "/purchase-orders/12" })).linkHref, "/purchase-orders/12");
 });
 
