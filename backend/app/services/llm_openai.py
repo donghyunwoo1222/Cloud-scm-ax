@@ -44,6 +44,7 @@ class OpenAIClient:
                          {"role": "user", "content": user}],  # 구분자로 감싼 데이터는 user 에만
             "response_format": {"type": "json_object"},  # JSON 으로만 답하게 한다 (검증은 llm.ask 의 Pydantic)
             "max_completion_tokens": settings.llm_max_output_tokens,  # 출력 길이(=비용) 상한
+            "reasoning_effort": settings.llm_reasoning_effort,  # 추론 강도. 기본 low: 추론이 출력 상한을 다 써 빈 응답이 되는 것을 줄인다
         }
         request = urllib.request.Request(
             URL, data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -80,7 +81,7 @@ class OpenAIClient:
                 raise TypeError
             usage = data.get("usage") or {}
             tokens_in = int(usage.get("prompt_tokens", 0))
-            tokens_out = int(usage.get("completion_tokens", 0))  # 추론(reasoning) 토큰도 여기에 들어 있다
+            tokens_out = int(usage.get("completion_tokens", 0))  # 추론(reasoning) 토큰 포함 합계(completion_tokens_details 는 그 내역일 뿐이라 더하지 않는다)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise OpenAIError("unexpected response", cause="bad_shape", finish=finish) from None
         cost = (tokens_in * settings.openai_price_input_usd_per_mtok

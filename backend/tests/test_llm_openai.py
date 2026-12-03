@@ -218,3 +218,53 @@ def test_length_cutoff_empty_reply_is_unavailable(wired, monkeypatch, caplog, co
         llm.ask(1, "test_openai", {}, Out)
     assert exc.value.reason == reason and exc.value.status == 503 and exc.value.message.startswith("지금은")
     assert len(fake.requests) == 1 and "finish=length" in caplog.text
+
+
+# ----- 추론 강도·출력 상한·추론 토큰 비용 (PR1.5) -----
+
+def sent_body(monkeypatch):
+    fake = use(monkeypatch, [openai_body(usage={"prompt_tokens": 10, "completion_tokens": 10})])
+    OpenAIClient().complete("s", "u", timeout=5)
+    return json.loads(fake.requests[0][0].data)
+
+
+def test_reasoning_effort_default_is_low_and_sent_as_chat_completions_name(openai, monkeypatch):
+    assert Settings.model_fields["llm_reasoning_effort"].default == "low"
+    assert sent_body(monkeypatch)["reasoning_effort"] == "low"  # Chat Completions 의 이름 (Responses 의 reasoning.effort 아님)
+
+
+@pytest.mark.parametrize("effort", ["none", "low", "medium", "high"])
+def test_reasoning_effort_setting_reaches_request(openai, monkeypatch, effort):
+    monkeypatch.setattr(settings, "llm_reasoning_effort", effort)
+    assert sent_body(monkeypatch)["reasoning_effort"] == effort
+
+
+@pytest.mark.parametrize("bad", ["xhigh", "max", "LOW", "", "fast"])
+def test_reasoning_effort_rejects_other_values(bad):
+    with pytest.raises(ValueError):
+        Settings(**PROD, llm_reasoning_effort=bad)
+
+
+def test_max_output_tokens_setting_reaches_request(openai, monkeypatch):
+    monkeypatch.setattr(settings, "llm_max_output_tokens", 2048)
+    assert sent_body(monkeypatch)["max_completion_tokens"] == 2048
+    assert Settings.model_fields["llm_max_output_tokens"].default == 1024  # 기본은 현재 값 유지
+
+
+def test_reasoning_tokens_are_billed_once_as_output(openai, monkeypatch):
+    """completion_tokens(400) 가 추론 300 + 보이는 글 100 의 합이다. 내역(details)을 더하지 않고 합계를 그대로 센다."""
+    use(monkeypatch, [openai_body(usage={"prompt_tokens": 1000, "completion_tokens": 400,
+                                         "completion_tokens_details": {"reasoning_tokens": 300}})])
+    reply = OpenAIClient().complete("s", "u", timeout=5)
+    assert reply.cost_usd == pytest.approx((1000 * 0.25 + 400 * 2.0) / 1_000_000)  # 0.00025 + 0.0008
+
+
+def test_gemini_request_body_unchanged(monkeypatch):
+    """Gemini 요청 본문에는 OpenAI 전용 이름이 없다."""
+    from app.services import llm_gemini
+    fake = FakeOpener([json.dumps({"candidates": [{"content": {"parts": [{"text": "{}"}]}, "finishReason": "STOP"}]}).encode()])
+    monkeypatch.setattr(llm_gemini, "_opener", fake)
+    monkeypatch.setattr(settings, "llm_api_key", SecretStr("k"))
+    monkeypatch.setattr(settings, "llm_model", "m")
+    llm_gemini.GeminiClient().complete("s", "u", timeout=5)
+    assert "reasoning_effort" not in fake.requests[0][0].data.decode()

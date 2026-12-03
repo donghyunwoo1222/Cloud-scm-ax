@@ -100,6 +100,8 @@ class Settings(BaseSettings):
     openai_model: str = ""  # OPENAI_MODEL: 모델 이름. 기본값 없음(필수)
     openai_price_input_usd_per_mtok: float = Field(0, ge=0)  # OPENAI_PRICE_INPUT_USD_PER_MTOK: 입력 100만 토큰당 달러. 0(비어 있음)이면 꺼짐
     openai_price_output_usd_per_mtok: float = Field(0, ge=0)  # OPENAI_PRICE_OUTPUT_USD_PER_MTOK: 출력 100만 토큰당 달러. 0 이면 꺼짐
+    # LLM_REASONING_EFFORT: 추론 강도(OpenAI 만 보낸다). 도구 선택은 가벼운 분류라 low 로 충분. 추론 토큰도 출력 요금·상한에 들어가서 낮출수록 싸고 빈 응답이 줄어든다. 허용값 밖이면 시작 거부
+    llm_reasoning_effort: Literal["none", "low", "medium", "high"] = "low"
     # Gemini 연결. 키나 모델 이름이 비면 연결하지 않는다(= 꺼짐). 모델 이름은 기본값을 두지 않는다
     llm_api_key: SecretStr = SecretStr("")  # LLM_API_KEY: Gemini API 키. 출력·repr 에서 ********** 로 가려진다
     llm_model: str = ""  # LLM_MODEL: Gemini 모델 이름
