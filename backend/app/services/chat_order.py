@@ -79,9 +79,11 @@ class Reply:
     token: str | None = None
     po_ids: list[int] = field(default_factory=list)
     outcome: str = ""
-    lines: list[dict] = field(default_factory=list)  # 제안한 줄 {n, product, quantity}. 웹 확인 카드용(슬랙 어댑터는 쓰지 않는다)
+    lines: list[dict] = field(default_factory=list)  # 제안한 줄 {n, product, quantity, warning?}. 웹 확인 카드용
     expires_at: datetime | None = None  # 토큰 만료 시각(웹 확인 카드용)
     po_numbers: list[str] = field(default_factory=list)  # 만든 발주서 번호(po_ids 와 같은 순서)
+    excluded: list[dict] = field(default_factory=list)  # 제외한 줄 {n, label, reason_code}
+    truncated: dict[str, int] | None = None  # 추천 후보 수가 상한을 넘으면 {total, shown}
 
 
 class _Line(llm.LLMOutput):
@@ -227,10 +229,7 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
 
     repeated = {n for n, count in Counter(line.n for line in parsed.lines).items() if count > 1}  # 같은 번호가 둘이면 어느 쪽인지 알 수 없다
     picked: list[tuple[dict, int, int]] = []  # (후보, 발주단위 수, 번호)
-    def who(n: int) -> str:  # 어느 품목인지 알 수 있게 목록 안의 번호면 품목 표시를 붙인다
-        return f" {_label(cands[n - 1])}" if 1 <= n <= len(cands) else ""
-
-    notes = [f"{n}번{who(n)}: {NOTE['DUPLICATE']}" for n in sorted(repeated)]  # 번호마다 한 번만 알린다
+    skipped = [(n, "DUPLICATE") for n in sorted(repeated)]  # 번호마다 한 번만 알린다
     for line in parsed.lines:
         reason = None
         if line.n in repeated:
@@ -257,23 +256,38 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
             if reason is None:
                 picked.append((item, units, line.n))
         if reason:
-            notes.append(f"{line.n}번{who(line.n)}: {NOTE[reason]}")
+            skipped.append((line.n, reason))
+    excluded, notes = [], []
+    for n, reason in skipped:
+        label = _label(cands[n - 1]) if 1 <= n <= len(cands) else None
+        excluded.append({"n": n, "label": label, "reason_code": reason})
+        notes.append(f"{n}번{' ' + label if label is not None else ''}: {NOTE[reason]}")
+    truncated = {"total": len(items), "shown": len(cands)} if len(items) > len(cands) else None
     if not picked:
         _out("PROPOSE", "NO_LINES", company_id, user_id, channel=channel)
         all_in_order = bool(channel.msg_all_in_order) and all(c["draft"] or (channel.skip_approved and c["approved"]) for c in items)  # 추천 전체가 전부 이미 발주서에 있음
-        return Reply("\n".join([channel.msg_all_in_order if all_in_order else channel.msg_no_lines, *notes]), outcome="NO_LINES")
+        return Reply("\n".join([channel.msg_all_in_order if all_in_order else channel.msg_no_lines, *notes]),
+                     outcome="NO_LINES", excluded=excluded, truncated=truncated)
 
     exp = int((at + timedelta(minutes=CONFIRM_MINUTES)).timestamp())
     token = _seal({"u": user_id, "c": company_id, "day": today.isoformat(), "exp": exp,
                    "nonce": secrets.token_urlsafe(12), "items": [[c["product_id"], units, c["unit_factor"]] for c, units, _ in picked]},
                   channel.sign_prefix)
-    lines = ["이대로 발주 초안을 만들까요? (아직 만들지 않았어요)",
-             *[f"• {_label(c)} — {_shown(c, units)}{_moq_warning(c, units)}" for c, units, _ in picked], *notes]
-    if len(items) > len(cands):
-        lines.append(f"추천 {len(items):,}개 중 앞 {len(cands)}개만 다뤄요. 나머지는 웹에서 확인해 주세요.")
+    text_lines = ["이대로 발주 초안을 만들까요? (아직 만들지 않았어요)"]
+    lines = []
+    for c, units, n in picked:
+        product, quantity, warning = _label(c), _shown(c, units), _moq_warning(c, units)
+        line = {"n": n, "product": product, "quantity": quantity}
+        if warning:
+            line["warning"] = warning.lstrip()  # 기존 글의 구분 공백 없이 경고 문장만 준다
+        lines.append(line)
+        text_lines.append(f"• {product} — {quantity}{warning}")
+    text_lines.extend(notes)
+    if truncated:
+        text_lines.append(f"추천 {len(items):,}개 중 앞 {len(cands)}개만 다뤄요. 나머지는 웹에서 확인해 주세요.")
     _out("PROPOSE", "OK", company_id, user_id, len(picked), channel=channel)
-    return Reply("\n".join(lines), token, outcome="OK", expires_at=datetime.fromtimestamp(exp, UTC),
-                 lines=[{"n": n, "product": _label(c), "quantity": _shown(c, units)} for c, units, n in picked])
+    return Reply("\n".join(text_lines), token, outcome="OK", expires_at=datetime.fromtimestamp(exp, UTC),
+                 lines=lines, excluded=excluded, truncated=truncated)
 
 
 def _check(db: Session, company_id: int, user_id: int, token: str, today: date | None, at: datetime | None, action: str,

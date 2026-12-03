@@ -9,6 +9,7 @@ from app.schemas.chat import (  # 피드백 모양, 질문 모양 (길이·개�
     ChatGuideRequest,
     ChatOrderRequest,
     ChatOrderToken,
+    ChatToolsPick,
     ChatToolsRequest,
 )
 from app.services import (  # 안내서·한도·LLM 호출, 발주 초안, 조회 도구
@@ -43,6 +44,11 @@ tools_router = APIRouter(prefix="/chat/tools")  # 조회 도구 챗봇 (읽기 �
 def ask_tools(body: ChatToolsRequest, user: CurrentUser, db: DB) -> dict:
     history = [turn.model_dump() for turn in body.history]
     return {"data": chat_tools.ask_tools(db, user, body.question, history, with_guide=body.with_guide)}
+
+
+@tools_router.post("/pick")  # 되묻기 후보 하나를 다시 조회한다(LLM 호출 없음)
+def pick_tool(body: ChatToolsPick, user: CurrentUser, db: DB) -> dict:
+    return {"data": chat_tools.pick_tool(db, user, body.pick)}
 
 
 orders_router = APIRouter(prefix="/chat/orders")  # 챗봇 발주 초안 (초안만, 관리자·담당자 모두, 기본 꺼짐)

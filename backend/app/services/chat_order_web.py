@@ -58,7 +58,7 @@ def propose(db: Session, user: User, question: str) -> dict:
         db.rollback()  # 제안은 읽기만 한다. 세션이 깨졌어도 통계를 쓸 수 있게
         chat_guide.add(db, company_id, today, **{_column(outcome): 1})
     return {"outcome": reply.outcome, "message": reply.text, "lines": reply.lines,
-            "token": reply.token, "expires_at": reply.expires_at}
+            "token": reply.token, "expires_at": reply.expires_at, "excluded": reply.excluded, "truncated": reply.truncated}
 
 
 def confirm(db: Session, user: User, token: str) -> dict:

@@ -214,14 +214,26 @@
 - 챗봇 호출도 LLM 공통 한도(`LLM_DAILY_CALLS_PER_COMPANY`, 재시도 포함·월 예산)에 함께 센다. 챗봇 상한 100이면 재시도까지 최대 300번이므로 켤 때 공통 한도를 그 이상으로 올린다.
 - `GET /chat/guide/toc` 응답 `{"enabled": 챗봇 스위치와 LLM 이 모두 켜졌는지, "items": [{"id", "title", "path", "target", "status"}]}`.
 
+### 조회 도구 챗봇 후보 선택
+
+- `POST /chat/tools`의 `NEED_INFO` 응답에 고를 후보가 있으면 `picks: [{"label": "표시할 후보 이름", "pick": "서명 토큰"}]`을 담는다. `candidates: string[]`는 기존대로 제공하며 `picks`의 순서와 같다. 대상은 입출고 이력의 품목, 발주서 목록·상태별 건수의 공급업체, 변경·메일 이력의 발주서다.
+- `POST /chat/tools/pick` 본문은 `{"pick": "위에서 받은 서명 토큰"}`이고, 관리자·담당자 모두 쓸 수 있다. `TOOL` 응답은 일반 조회와 같은 `{kind, message, result, candidates}` 및 허용 열을 사용한다. 화면은 칩의 표시 글자를 질문이나 대화 이력에 붙이지 않고 토큰만 보낸다.
+- 토큰은 `chat-tool-pick` 용도로 서명하며 로그인 사용자·회사에 묶인다. 발급 10분 후 만료되고 그전에는 다시 쓸 수 있다. 조회할 때 로그인 회사에서 후보를 다시 찾는다. 잘못되거나 만료된 토큰은 400 `CHAT_PICK_INVALID`, 후보를 로그인 회사에서 찾을 수 없으면 404 `NOT_FOUND`다. 본문 형식 오류는 422다.
+- `CHAT_GUIDE_ENABLED`, `CHAT_TOOLS_ENABLED`, LLM 활성 설정은 일반 조회와 같다. 사용자 분당 한도 1칸을 쓰며, LLM 호출·회사 하루 상한·일별 통계 증가는 없다.
+
 ### 조회 도구 챗봇 with_guide
 
-- `POST /chat/tools` 본문 `{"question", "history": [...], "with_guide": false}`. `with_guide`(참·거짓, 기본 false)가 없거나 false 면 동작·응답·통계가 이전과 같다(응답 `{kind, message, result, candidates}`).
+- `POST /chat/tools` 본문 `{"question", "history": [...], "with_guide": false}`. `with_guide`(참·거짓, 기본 false)가 없거나 false면 기본 응답 `{kind, message, result, candidates}`을 준다. 고를 후보가 있으면 `picks`도 담는다.
 - `with_guide=true` 이고 도구 분류가 `GUIDE` 일 때만 같은 요청에서 안내 답(LLM 두 번째 호출, `/chat/guide` 와 같은 지시문·같은 서버 재검사)까지 준다: `{kind: "GUIDE", message, result: null, candidates: [], guide: {kind: ANSWER|NOT_FOUND|DATA_QUESTION, answer, sources: [{id, title, path}]}}`. `guide` 는 `/chat/guide` 응답과 같은 모양이고 `message` 는 `guide.answer` 와 같다. TOOL·NEED_INFO·UNSUPPORTED 는 `with_guide` 와 무관하게 그대로다(`guide` 칸 없음).
 - 한도: 사용자 분당 한도 1칸, 회사 하루 상한 1칸, 통계 1칸(안내 결과에 해당하는 칸 하나: answered / not_found / data_question 중 하나. GUIDE → data_question 을 따로 올리지 않아 `requests = answered + not_found + data_question + failed` 가 유지된다). `tokens_in` 은 두 호출의 합.
 - LLM 자체의 하루 호출 수(`LLM_DAILY_CALLS_PER_COMPANY`, `llm._reserve`)는 이 경우 요청 하나에 **2번** 줄어든다. 분당 한도·회사 상한과 따로 센다.
 - 시간: 두 번째 호출은 `LLM_DEADLINE_SECONDS` 에서 첫 호출이 쓴 시간을 뺀 나머지만 쓴다(`llm.ask(deadline=)`). 남은 시간이 없거나 두 번째가 실패하면 질문을 버리지 않고 `{kind: "GUIDE", message: <고정 안내: 사용 안내 챗봇이나 사용 가이드 목차에서 확인>, guide: null}` 로 200 을 주고 `failed` 로 센다.
 - 안내 LLM 에 보내는 것은 `/chat/guide` 와 같다: 질문과 이전 질문·알려진 근거 ID 뿐(#256).
+
+### 웹 챗봇 발주 제안 상세
+
+- `POST /chat/orders`는 기존 `message`와 함께 `excluded: [{n, label, reason_code}]`를 준다. `n`은 추천 목록 번호이며 목록 밖의 번호는 `label`이 `null`이다. `reason_code`는 `UNKNOWN_NUMBER`, `DUPLICATE`, `BAD_QUANTITY`, `NOT_DIVISIBLE`, `TOO_MANY`, `ALREADY_DRAFT`, `ALREADY_APPROVED` 중 하나다. 제외 항목이 없으면 빈 배열이다.
+- `truncated`는 추천 전체에서 앞쪽 일부만 다룬 경우 `{total, shown}`이고, 전체를 다룬 경우 `null`이다. `shown`은 제안 후보로 다룬 수다. 제안 `lines`의 `warning`은 최소 주문량보다 적은 줄에만 붙는 경고 문장이다.
 
 ### 안내 챗봇 피드백 (#199 PR4)
 

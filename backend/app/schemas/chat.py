@@ -34,6 +34,14 @@ class ChatToolsRequest(ChatGuideRequest):
     with_guide: bool = False
 
 
+class ChatToolsPick(BaseModel):
+    """되묻기 후보를 고를 때는 서버가 발급한 토큰만 받는다."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pick: str = Field(min_length=1, max_length=4000)
+
+
 class ChatFeedbackRequest(BaseModel):
     """ANSWER 답 하나에 대한 "도움이 됐어요(true) / 아니에요(false)". 질문·답 글, 출처 ID, 회사는 받지 않는다(모르는 칸이면 422)."""
 
