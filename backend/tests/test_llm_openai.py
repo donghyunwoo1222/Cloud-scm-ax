@@ -268,3 +268,41 @@ def test_gemini_request_body_unchanged(monkeypatch):
     monkeypatch.setattr(settings, "llm_model", "m")
     llm_gemini.GeminiClient().complete("s", "u", timeout=5)
     assert "reasoning_effort" not in fake.requests[0][0].data.decode()
+
+
+# ---- 호출 전 실패 진단 로그 (키 값은 로그에 남지 않는다) ----
+BAD_KEY = "sk-fake-bad-key-NOT-REAL-9999\n"  # 줄바꿈이 섞인 가짜 키(환경 변수에 붙여 넣다 생기는 실수)
+
+
+def test_newline_key_logs_stage_without_key(openai, monkeypatch, caplog):
+    """실제 urllib 연결 도구로 줄바꿈 키를 보내면 http.client 가 연결 전에 ValueError 로 거부한다 → stage=send 가 남고 키는 없다."""
+    monkeypatch.setattr(llm.log, "disabled", False)  # alembic fileConfig 가 꺼 둔 로거를 다시 켠다(전체 실행에서만 꺼져 있다)
+    monkeypatch.setattr(settings, "openai_api_key", SecretStr(BAD_KEY))
+    monkeypatch.setattr(llm, "client", OpenAIClient())
+    monkeypatch.setattr(settings, "llm_enabled", True)
+    monkeypatch.setattr(settings, "llm_daily_calls_per_company", 10)
+    monkeypatch.setattr(settings, "llm_monthly_budget_usd", 10.0)
+    llm.PROMPTS["diag"] = "test"
+    llm.reset()
+    with caplog.at_level(logging.INFO, logger="app.services.llm"), pytest.raises(LLMUnavailable) as err:
+        llm.ask(1, "diag", {"a": 1}, LLMOutput)
+    assert err.value.reason == "UPSTREAM"
+    line = caplog.records[-1].getMessage()
+    assert "error=OpenAIError" in line and "cause=bad_request" in line and "stage=send origin=ValueError" in line
+    assert "fake-bad-key" not in caplog.text and "Bearer" not in caplog.text
+
+
+def test_malformed_key_warns_once_without_value(openai, monkeypatch, caplog):
+    monkeypatch.setattr(llm.log, "disabled", False)  # 위와 같은 이유
+    monkeypatch.setattr(settings, "openai_api_key", SecretStr(BAD_KEY))
+    with caplog.at_level(logging.WARNING, logger="app.services.llm"):
+        assert llm.default_client() is not None  # 동작은 그대로(켜진다), 경고만 한 줄
+    warns = [r.getMessage() for r in caplog.records if "key looks malformed" in r.getMessage()]
+    assert len(warns) == 1 and "whitespace=yes" in warns[0] and "provider=openai" in warns[0]
+    assert "fake-bad-key" not in caplog.text and "sk-fake" not in caplog.text
+
+
+def test_good_key_no_warning(openai, caplog):
+    with caplog.at_level(logging.WARNING, logger="app.services.llm"):
+        llm.default_client()
+    assert "malformed" not in caplog.text

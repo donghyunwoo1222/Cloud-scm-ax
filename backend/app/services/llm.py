@@ -16,6 +16,7 @@ LLM 에는 글자만 주고 글자만 받는다(도구·DB 접근 없음). 실�
 
 import json  # 데이터를 글자(JSON)로 바꾼다
 import logging  # 호출 한 번에 한 줄 기록
+import re  # 예외 클래스 이름 모양 검사
 import secrets  # 호출마다 다른 무작위 구분자
 import threading  # 동시 요청에도 횟수·비용이 꼬이지 않게 하는 잠금
 import time  # 지연·마감 시간 재기, 재시도 대기
@@ -44,7 +45,8 @@ GUARD = (
 log = logging.getLogger(__name__)  # 이 파일의 로그
 
 # 로그에는 아래 허용 목록의 단어와 HTTP 상태 숫자만 남긴다. 목록에 없는 값(응답이 지어낸 글자 포함)은 "UNKNOWN" 이 된다 (#231)
-_CAUSES = frozenset({"http", "connection", "too_large", "bad_shape"})  # 어댑터가 정하는 UPSTREAM 원인
+_CAUSES = frozenset({"http", "connection", "too_large", "bad_shape", "bad_request"})  # 어댑터가 정하는 UPSTREAM 원인 (bad_request: 요청을 만들거나 보내기 전에 파이썬이 거부)
+_STAGES = frozenset({"build_request", "send", "parse_response"})  # 어댑터가 정하는 실패 단계 (진단용, 호출 전 실패를 가려내는 데 쓴다)
 _FINISH = frozenset({"STOP", "MAX_TOKENS", "SAFETY", "RECITATION", "LANGUAGE", "OTHER", "BLOCKLIST",
                      "PROHIBITED_CONTENT", "SPII", "MALFORMED_FUNCTION_CALL", "FINISH_REASON_UNSPECIFIED",
                      "stop", "length", "content_filter", "tool_calls", "function_call"})  # 아랫줄은 OpenAI 의 finish_reason
@@ -57,6 +59,31 @@ def _safe_http(value) -> str:
 
 def _safe_cause(value) -> str:
     return value if isinstance(value, str) and value in _CAUSES else "-"
+
+
+def _safe_stage(value) -> str:
+    return value if isinstance(value, str) and value in _STAGES else "-"
+
+
+def _safe_origin(value) -> str:
+    """어댑터가 알려 준 원래 예외의 클래스 이름(예: ValueError). 이름 모양(영문·숫자·밑줄 40자 이하)이 아니면 "-"."""
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,39}", value) else "-"
+
+
+def key_shape(key: str) -> str:
+    """키의 "모양"만 한 줄로(값·일부는 절대 담지 않는다): 길이, 공백·줄바꿈, 비ASCII, 따옴표, sk- 시작 여부."""
+    yes = lambda flag: "yes" if flag else "no"
+    return (f"len={len(key)} whitespace={yes(any(c.isspace() or not c.isprintable() for c in key))} "
+            f"non_ascii={yes(not key.isascii())} quotes={yes(any(c in key for c in chr(34) + chr(39)))} "
+            f"starts_sk={yes(key.startswith('sk-'))}")
+
+
+def warn_if_key_malformed(provider: str, key: str) -> None:
+    """HTTP 헤더에 못 들어가는 키(공백·줄바꿈·비ASCII·따옴표)면 시작 때 한 줄 경고한다. 값은 남기지 않는다.
+    OpenAI 키는 sk- 로 시작하므로 아니면 같이 경고한다(Gemini 키는 접두사가 없어 보지 않는다)."""
+    shape = key_shape(key)
+    if " whitespace=yes" in shape or "non_ascii=yes" in shape or "quotes=yes" in shape or (provider == "openai" and "starts_sk=no" in shape):
+        log.warning("llm key looks malformed provider=%s %s (키 값은 기록하지 않음)", provider, shape)
 
 
 def _safe_finish(value) -> str:
@@ -178,7 +205,7 @@ def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
         instruction = f"{instruction}\n\n<reference>\n{reference}\n</reference>"
     started = now()
     attempts, cost, outcome, error, tokens_in = 0, 0.0, "OK", "-", 0  # error: 마지막 오류의 종류 이름만 (문장은 남기지 않는다)
-    http, cause, finish, bad = "-", "-", "-", "-"  # #231: 마지막 시도의 상태 숫자·원인·멈춘 이유·BAD_OUTPUT 사유. 허용된 값만 담는다
+    http, cause, finish, bad, stage, origin = "-", "-", "-", "-", "-", "-"  # #231: 마지막 시도의 상태 숫자·원인·멈춘 이유·BAD_OUTPUT 사유. 허용된 값만 담는다
     try:
         if not _enabled():
             raise LLMUnavailable("DISABLED")
@@ -213,6 +240,7 @@ def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
             except Exception as exc:  # noqa: BLE001  인증 실패·잘못된 요청 등: 다시 해도 같으므로 바로 실패
                 error = type(exc).__name__
                 http, cause = _safe_http(getattr(exc, "status", None)), _safe_cause(getattr(exc, "cause", None))
+                stage, origin = _safe_stage(getattr(exc, "stage", None)), _safe_origin(getattr(exc, "origin", None))  # 어디서·어떤 예외로 실패했나
                 finish = _safe_finish(getattr(exc, "finish", None))  # 차단(SAFETY)된 응답은 후보만 있고 내용이 없다
                 # from None: 제공자 오류 원문(입력이 섞일 수 있다)이 추적 정보로 따라가지 않게 한다
                 raise LLMUnavailable("UPSTREAM") from None
@@ -236,8 +264,8 @@ def ask(company_id: int, purpose: str, data, schema: type[LLMOutput], *,
         # 한 줄만 남긴다. 데이터·프롬프트·모델 출력·예외 문장·이메일·키·토큰은 남기지 않는다
         # 실패는 WARNING: 로그 설정이 없는 기본 상태(WARNING 이상만 출력)에서도 보이게 한다. 성공은 INFO
         log.log(logging.INFO if outcome == "OK" else logging.WARNING,
-                "llm purpose=%s company_id=%s attempts=%d latency_ms=%d outcome=%s error=%s http=%s cause=%s finish=%s bad=%s cost_usd=%.6f tokens_in=%d",
-                purpose, company_id, attempts, (now() - started) * 1000, outcome, error, http, cause, finish, bad, cost, tokens_in)
+                "llm purpose=%s company_id=%s attempts=%d latency_ms=%d outcome=%s error=%s http=%s cause=%s finish=%s bad=%s stage=%s origin=%s cost_usd=%.6f tokens_in=%d",
+                purpose, company_id, attempts, (now() - started) * 1000, outcome, error, http, cause, finish, bad, stage, origin, cost, tokens_in)
 
 
 def default_client() -> LLMClient | None:
@@ -249,11 +277,13 @@ def default_client() -> LLMClient | None:
         if not (settings.openai_model and settings.openai_api_key.get_secret_value()
                 and settings.openai_price_input_usd_per_mtok > 0 and settings.openai_price_output_usd_per_mtok > 0):
             return None
+        warn_if_key_malformed("openai", settings.openai_api_key.get_secret_value())
         from app.services.llm_openai import OpenAIClient  # 함수 안에서 가져온다(순환 import 방지)
 
         return OpenAIClient()
     if not (settings.llm_model and settings.llm_api_key.get_secret_value()):
         return None
+    warn_if_key_malformed("gemini", settings.llm_api_key.get_secret_value())
     # 함수 안에서 가져온다: llm_gemini 가 이 파일의 LLMReply 를 쓰기 때문(순환 import 방지)
     from app.services.llm_gemini import GeminiClient
 
