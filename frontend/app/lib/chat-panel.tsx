@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation"; // 지금 화면 경로 ("이 화
 import { KeyboardEvent, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
 
 import { ApiError, api } from "./api"; // 공통 API 호출 함수
-import { GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
+import { GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
 import { ORDER_INTRO, createOrderRunner, proposeOrder, recoverOrderQuestion } from "./chat-order"; // 발주 초안 제안·확정·취소·질문 복원
 import { OrderCard } from "./chat-order-card"; // 발주 초안 확인 카드
 import { ToolBody } from "./chat-tool-card"; // 도구 결과 카드·되묻기 칩
@@ -17,12 +17,11 @@ const requestError = (e: unknown) => e instanceof ApiError ? e : { status: 0, co
 
 // 안내 챗봇 패널. 대화는 이 컴포넌트의 React 상태(메모리)에만 있다: 새로고침하면 사라지고, 닫아도(hidden) 유지되고, 화면을 옮겨도 유지된다
 // (패널을 감싼 (app) 레이아웃이 계속 떠 있어서). 질문·답 글은 어디에도 저장하거나 기록하지 않는다
-export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
+export function ChatPanel({ items, open, onClose, onNavigate }: {
   items: GuideItem[]; // 목차 (레이아웃이 한 번 받아 온 것)
   open: boolean; // 열려 있는지 (닫히면 숨기기만 한다)
-  onClose: () => void; // 닫기 버튼·ESC
+  onClose: () => void; // 닫기 버튼
   onNavigate: () => void; // 출처·목차 링크로 이동할 때 (모바일 시트는 여기서 닫는다)
-  closeRef: React.RefObject<HTMLButtonElement | null>; // 닫기 버튼 (입력창이 없을 때 포커스를 받는다)
 }) {
   const pathname = usePathname(); // 예) /purchase-orders/3
   const lock = useSubmitLock(); // 전송 중 잠금: 연타해도 1번
@@ -33,6 +32,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   const seq = useRef(0); // 대화 칸 번호
   const requests = useRef<AbortController>(null); // 열린 패널에서 시작한 요청은 같은 취소 신호를 쓴다
   const input = useRef<HTMLTextAreaElement>(null); // 입력창 (열면 포커스)
+  const closeRef = useRef<HTMLButtonElement>(null); // 입력창이 없으면 닫기 버튼으로 포커스를 옮긴다.
   const body = useRef<HTMLDivElement>(null); // 스크롤 영역 (새 답이 오면 아래로)
   const panel = useRef<HTMLElement>(null); // 패널 전체 (포커스가 안에 있는지 확인)
   const fullNew = useRef<HTMLButtonElement>(null); // 10개 찼을 때의 [새 대화] 버튼
@@ -60,7 +60,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   }, [open]);
 
   useEffect(() => {
-    if (open) (input.current ?? closeRef.current)?.focus(); // 열 때만 입력창으로, 입력창이 없으면 닫기 버튼으로
+    if (open) (input.current ?? closeRef.current)?.focus({ preventScroll: true }); // 열 때 본문 스크롤을 건드리지 않고 입력창으로 옮긴다.
   }, [open, closeRef]);
 
   useEffect(() => {
@@ -226,9 +226,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   };
 
   return (
-    <section id="chat-panel" ref={panel} className="chat-panel no-print" aria-label="사용법 안내" hidden={!open}
-      onKeyDown={(e) => { if (shouldCloseOnKey({ key: e.key, isComposing: e.nativeEvent.isComposing })) onClose(); }}>
-      {/* ESC: 키 이벤트는 포커스가 패널 안에 있을 때만 여기로 온다 */}
+    <section id="chat-panel" ref={panel} className="chat-panel" role="dialog" aria-label="사용법 안내 챗봇" hidden={!open}>
       <div className="chat-head">
         <strong>사용법 안내</strong>
         <button type="button" disabled={turns.length === 0} onClick={newChat}>새 대화</button>

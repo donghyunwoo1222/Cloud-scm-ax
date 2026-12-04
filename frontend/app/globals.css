@@ -1322,7 +1322,7 @@ details.reason > p {
 
 @media print {
   @page { size: A4; margin: 12mm; }
-  .sidebar, .app-bar, .desktop-topbar, .drawer-scrim, .chat-panel, .chat-open, .no-print { display: none !important; }
+  .sidebar, .app-bar, .desktop-topbar, .drawer-scrim, .no-print { display: none !important; }
   body, main { background: #fff !important; }
   main { padding: 0 !important; max-width: none !important; }
   .po-paper { border: 0; padding: 0; max-width: none; }
@@ -1518,19 +1518,58 @@ details.reason > p {
 .slack-facts { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-xl); margin: 0 0 var(--space-md); }
 .slack-facts dd { margin: var(--space-xs) 0 0; font-weight: 500; overflow-wrap: anywhere; }
 
-/* 안내 챗봇 패널(#199): 데스크톱은 오른쪽에 겹쳐 뜨는 380px(가림막·뒤 화면 inert 없음), 730px 미만은 전체 화면 시트 */
-.chat-open-mobile { display: none; }
+/* 플로팅 버튼과 팝업은 본문 흐름에서 벗어나고, 드로어·토스트보다 아래에 둔다. */
+.chat-popup {
+  --chat-bottom: max(20px, env(safe-area-inset-bottom));
+  --chat-right: max(20px, env(safe-area-inset-right));
+  --chat-fab-size: 56px;
+  --chat-gap: 12px;
+}
+
+.chat-fab {
+  position: fixed;
+  right: var(--chat-right);
+  bottom: var(--chat-bottom);
+  z-index: 35;
+  display: grid;
+  place-items: center;
+  width: var(--chat-fab-size);
+  height: var(--chat-fab-size);
+  padding: 0;
+  border-radius: 14px;
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  box-shadow: var(--shadow-sm);
+}
+.chat-fab:hover:not(:disabled) { background: var(--color-primary-hover); color: var(--color-on-primary); }
+.chat-fab-tooltip {
+  display: none;
+  position: absolute;
+  right: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-foreground);
+  color: var(--color-card);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.chat-fab:is(:hover, :focus) .chat-fab-tooltip { display: block; }
 
 .chat-panel {
   position: fixed;
-  inset: 0 0 0 auto;
+  right: var(--chat-right);
+  bottom: calc(var(--chat-bottom) + var(--chat-fab-size) + var(--chat-gap));
   z-index: 35;
   display: flex;
   flex-direction: column;
   width: 380px;
+  height: min(560px, calc(100dvh - 100px - max(0px, env(safe-area-inset-bottom) - 20px)));
+  overflow-y: auto;
   background: var(--color-card);
-  border-left: 1px solid var(--color-border);
-  box-shadow: 0 0 24px rgb(30 41 59 / 16%);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm), 0 0 24px rgb(30 41 59 / 16%);
 }
 
 .chat-panel[hidden] { display: none; }
@@ -1572,10 +1611,9 @@ details.reason > p {
 .chat-full { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
 .chat-full p { margin: 0; font-size: var(--text-sm); }
 
-@media (max-width: 729px) {
-  .chat-open-desktop { display: none; }
-  .chat-open-mobile { display: inline-flex; align-items: center; margin-left: auto; } /* 글자가 위로 치우치지 않게 세로 가운데 */
-  .chat-panel { inset: 0; z-index: 60; width: 100%; border-left: 0; box-shadow: none; } /* 메뉴 드로어(z 50) 위 */
+/* 앱바 중단점과 별도로, 팝업에만 요청된 640px 시트 폭을 적용한다. */
+@media (width <= 640px) {
+  .chat-panel { left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); width: auto; }
 }
 
 /* 발주 변경 이력: 한 번의 변경 = 카드 하나. 줄은 [항목 이름 | 이전 → 이후] 두 열 */
