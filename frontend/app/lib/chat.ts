@@ -127,9 +127,9 @@ export function panelNotice(s: { noInput: boolean; error: string }): string {
   return s.noInput ? DISABLED : s.error;
 }
 
-// ESC 로 패널을 닫을지: 한글 조합 중 ESC 는 조합 취소라 닫지 않는다
-export function shouldCloseOnKey(e: { key: string; isComposing: boolean }): boolean {
-  return e.key === "Escape" && !e.isComposing;
+// 한글 조합이나 다른 드롭다운에 쓰인 Esc는 챗봇에서 다시 처리하지 않는다.
+export function shouldCloseOnKey(e: { key: string; isComposing: boolean; defaultPrevented?: boolean; repeat?: boolean }): boolean {
+  return e.key === "Escape" && !e.isComposing && !e.defaultPrevented && !e.repeat;
 }
 
 // 이 오류가 오면 입력창을 숨기고 목차만 보여 줄지 (스위치 꺼짐·LLM 꺼짐)

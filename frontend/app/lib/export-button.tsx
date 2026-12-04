@@ -1,6 +1,6 @@
 "use client"; // 상태·클릭을 쓰는 부품이라 브라우저에서 실행
 
-import { ReactNode, useState } from "react"; // 화면에 붙일 안내, 상태
+import { ReactNode, useEffect, useRef, useState } from "react"; // 화면에 붙일 안내, 상태·포커스
 
 import { apiDownload } from "./api"; // 파일 내려받기
 import { ErrorText } from "./list"; // 서버 오류 문장 표시
@@ -20,6 +20,20 @@ export function ExportButton({ path, query, summary, note }: {
   const [format, setFormat] = useState<"xlsx" | "csv">("xlsx"); // 기본은 엑셀
   const [busy, setBusy] = useState(false); // 내려받는 중이면 연속 클릭을 막는다
   const [error, setError] = useState<unknown>(null); // 서버가 준 실패 문장
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || event.repeat || event.defaultPrevented) return;
+      if (document.querySelector('dialog[open], :popover-open, #app-drawer[data-open="true"]')) return;
+      event.preventDefault(); // 챗봇이 열려 있어도 내보내기 창을 먼저 닫는다.
+      setOpen(false);
+      if (button.current?.parentElement?.contains(document.activeElement)) button.current.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
 
   async function run() {
     if (busy) return; // 이중 클릭 방어
@@ -38,7 +52,7 @@ export function ExportButton({ path, query, summary, note }: {
 
   return (
     <div style={{ position: "relative", display: "inline-block" }}>{/* 패널은 버튼 아래에 떠서 열려 제목 줄 배치를 밀지 않는다 */}
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>내보내기</button>
+      <button type="button" ref={button} aria-expanded={open} onClick={() => setOpen(!open)}>내보내기</button>
       {open && (
         <div style={{ ...S.panel, position: "absolute", top: "100%", right: 0, zIndex: 20, width: "max-content", maxWidth: "min(360px, 90vw)", flexDirection: "column", boxShadow: "var(--shadow-md, 0 4px 12px rgba(0,0,0,.12))" }}>
           <div>
