@@ -10,6 +10,7 @@ from app.clock import seoul_today  # 서울 기준 오늘
 from app.models import InventoryMovement, Product
 from app.schemas.receipt_import import ReceiptImportOptions  # 열 지정
 from app.services import receipt_import as service  # 확정 함수를 직접 불러 쿼리를 센다
+from app.services import sales_import  # 데이터 행 상한 상수 (MAX_ROWS)
 from app.services import stock as stock_service  # 재고 계산
 from tests.helpers import login_as  # 공통 로그인
 
@@ -369,3 +370,14 @@ def test_receipt_reupload_skips_lines_and_expected_count_excludes_them(client, w
     assert stock(session, world["a_company"], "OLD-3") == 0
     assert rpost(client, "", again, world, expected_apply_count=1).status_code == 201
     assert stock(session, world["a_company"], "OLD-3") == 4
+
+
+def test_too_many_data_rows_rejected_not_truncated(client, world, existing, session):
+    """#253: 데이터 상한+1 행이면 미리보기·반영 모두 422 TOO_MANY_ROWS 로 거절하고, 아무것도 쓰지 않는다 (조용히 자르지 않음)."""
+    login_as(client)
+    before = stock(session, world["a_company"], "OLD-1")
+    content = rgap(*[f"{day(1)},OLD-1,1,R{i}" for i in range(sales_import.MAX_ROWS + 1)]).replace(b"\n\n", b"\n")  # 빈 줄 없이 5,001 줄
+    for path in ("/preview", ""):
+        res = rpost(client, path, content, world)
+        assert res.status_code == 422 and res.json()["error"]["code"] == "TOO_MANY_ROWS"
+    assert stock(session, world["a_company"], "OLD-1") == before
