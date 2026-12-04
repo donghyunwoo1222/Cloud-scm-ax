@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { shouldCloseOnKey, type GuideItem } from "./chat";
 import { ChatPanel } from "./chat-panel";
 
-export function ChatPopup({ items, menuOpen }: { items: GuideItem[]; menuOpen: boolean }) {
+export function ChatPopup({ items, tocPending, menuOpen }: { items: GuideItem[]; tocPending: boolean; menuOpen: boolean }) {
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
 
@@ -38,7 +38,7 @@ export function ChatPopup({ items, menuOpen }: { items: GuideItem[]; menuOpen: b
         <span className="chat-fab-tooltip" aria-hidden="true">사용법 질문</span>
       </button>
       {/* 닫을 때도 패널을 마운트해 대화·입력·발주 모드를 그대로 둔다. */}
-      <ChatPanel items={items} open={open} onClose={close}
+      <ChatPanel items={items} open={open} onClose={close} tocPending={tocPending}
         onNavigate={() => { if (window.matchMedia("(max-width: 729px)").matches) setOpen(false); }} />
     </div>
   );

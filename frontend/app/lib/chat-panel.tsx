@@ -17,7 +17,8 @@ const requestError = (e: unknown) => e instanceof ApiError ? e : { status: 0, co
 
 // 안내 챗봇 패널. 대화는 이 컴포넌트의 React 상태(메모리)에만 있다: 새로고침하면 사라지고, 닫아도(hidden) 유지되고, 화면을 옮겨도 유지된다
 // (패널을 감싼 (app) 레이아웃이 계속 떠 있어서). 질문·답 글은 어디에도 저장하거나 기록하지 않는다
-export function ChatPanel({ items, open, onClose, onNavigate }: {
+export function ChatPanel({ items, open, onClose, onNavigate, tocPending }: {
+  tocPending: boolean; // 목차 요청 응답을 기다리는 중
   items: GuideItem[]; // 목차 (레이아웃이 한 번 받아 온 것)
   open: boolean; // 열려 있는지 (닫히면 숨기기만 한다)
   onClose: () => void; // 닫기 버튼
@@ -209,7 +210,7 @@ export function ChatPanel({ items, open, onClose, onNavigate }: {
   function goBack(target: "home" | "conversation") {
     setScreen(target); // 처음으로 돌아가도 새 대화를 누르기 전까지 이전 질문과 입력은 남긴다
     requestAnimationFrame(() => {
-      (target === "home" ? homeToc.current : conversationBack.current)?.focus({ preventScroll: true });
+      (target === "home" ? homeToc.current ?? input.current : conversationBack.current)?.focus({ preventScroll: true });
     });
   }
 
@@ -222,6 +223,9 @@ export function ChatPanel({ items, open, onClose, onNavigate }: {
   const canAsk = !lock.busy && !noInput && !full;
   const { popular, groups, count } = guideMenu(items, query);
   const searching = query.trim().length > 0;
+  const tocStatus = count > 0 ? "" : tocPending
+    ? "목차를 불러오는 중…"
+    : "목차를 불러올 수 없어요. 입력창에서 직접 질문해 주세요.";
 
   return (
     <section id="chat-panel" ref={panel} className="chat-panel" role="dialog" aria-label="사용법 안내 챗봇" hidden={!open}>
@@ -248,9 +252,11 @@ export function ChatPanel({ items, open, onClose, onNavigate }: {
                   onClick={() => askItem(item)}>{item.title}</button>
               ))}
             </div>
-            <button type="button" ref={homeToc} className="chat-nav" onClick={showToc}>
-              전체 목차 보기 (3개 묶음 · {count}개) ▸
-            </button>
+            {tocStatus ? <p role="status" className="chat-mode-hint">{tocStatus}</p> : (
+              <button type="button" ref={homeToc} className="chat-nav" onClick={showToc}>
+                전체 목차 보기 (3개 묶음 · {count}개) ▸
+              </button>
+            )}
           </section>
         )}
         {screen === "toc" && (
@@ -291,7 +297,7 @@ export function ChatPanel({ items, open, onClose, onNavigate }: {
                         canPick={(chip) => !lock.busy && !noInput && t.key === turns.at(-1)?.key && (!full || Boolean(chip.pick))}
                         onPick={(chip) => void chooseChip(t.key, chip)} onNavigate={onNavigate} />
                     )}
-                    {t.reply.kind === "NOT_FOUND" && <button type="button" onClick={showToc}>목차 보기</button>}
+                    {t.reply.kind === "NOT_FOUND" && count > 0 && <button type="button" onClick={showToc}>목차 보기</button>}
                     {t.reply.sources.map((s) => {
                       const href = sourceHref(s.path); // 링크는 서버가 준 경로만, 사이트 안 경로일 때만
                       return (

@@ -787,7 +787,8 @@ details.reason > p {
     position: sticky;
     top: 0;
     align-self: flex-start;
-    max-height: 100vh;
+    height: 100vh;
+    height: 100dvh; /* 메뉴 항목이 적어도 화면 아래까지 배경을 채운다 */
     overflow-y: auto;
   }
 }
