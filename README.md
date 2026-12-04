@@ -30,7 +30,11 @@
 - 배포: Vercel(프런트)·Render(백엔드)·Supabase(DB)로 배포할 예정입니다. 아직 배포하지 않았습니다([배포 안내](docs/deploy.md)).
 
 ## 서비스 URL / 시연 영상
-(배포 후 추가)
+
+- 백엔드(API): https://cloud-scm-ax-api.onrender.com
+- 프런트(Vercel) 주소: 배포 후 기입
+- 사용자 테스트: 하지 않았습니다(향후 계획).
+- 시연 영상: 아직 없습니다.
 
 ## 로컬 실행 방법
 
