@@ -276,6 +276,7 @@ BAD_KEY = "sk-fake-bad-key-NOT-REAL-9999\n"  # 줄바꿈이 섞인 가짜 키(�
 
 def test_newline_key_logs_stage_without_key(openai, monkeypatch, caplog):
     """실제 urllib 연결 도구로 줄바꿈 키를 보내면 http.client 가 연결 전에 ValueError 로 거부한다 → stage=send 가 남고 키는 없다."""
+    monkeypatch.setattr(llm.log, "disabled", False)  # alembic fileConfig 가 꺼 둔 로거를 다시 켠다(전체 실행에서만 꺼져 있다)
     monkeypatch.setattr(settings, "openai_api_key", SecretStr(BAD_KEY))
     monkeypatch.setattr(llm, "client", OpenAIClient())
     monkeypatch.setattr(settings, "llm_enabled", True)
@@ -292,6 +293,7 @@ def test_newline_key_logs_stage_without_key(openai, monkeypatch, caplog):
 
 
 def test_malformed_key_warns_once_without_value(openai, monkeypatch, caplog):
+    monkeypatch.setattr(llm.log, "disabled", False)  # 위와 같은 이유
     monkeypatch.setattr(settings, "openai_api_key", SecretStr(BAD_KEY))
     with caplog.at_level(logging.WARNING, logger="app.services.llm"):
         assert llm.default_client() is not None  # 동작은 그대로(켜진다), 경고만 한 줄
