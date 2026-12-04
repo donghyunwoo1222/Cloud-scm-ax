@@ -236,8 +236,7 @@ def main() -> None:
         if target is None:
             raise SystemExit("해당 이메일의 활성 관리자(ADMIN)가 없어 아무것도 쓰지 않고 중단합니다.")
         print(f"대상 회사 '{target}'에 공급업체 {len(SUPPLIER_SPECS)}곳, 품목 {len(PRODUCT_SPECS)}개와 "
-              "입출고 이력·발주서를 추가합니다(기존 데이터는 그대로 둡니다).
-"
+              "입출고 이력·발주서를 추가합니다(기존 데이터는 그대로 둡니다).\n"
               "주의: 입출고·변경·메일 이력은 수정·삭제할 수 없어 되돌릴 수 없고, 실제 발송하지 않은 메일 발송 기록도 남습니다.")
         if not args.yes and input("계속하려면 y를 입력하세요: ").strip().lower() != "y":
             raise SystemExit("취소했습니다. 아무것도 쓰지 않았습니다.")
