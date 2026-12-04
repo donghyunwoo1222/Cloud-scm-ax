@@ -11,6 +11,9 @@ import { Me, MeContext, NOTICE_KEY, ROLE_LABEL } from "../lib/me"; // 내 정보
 import { S } from "../lib/styles"; // 화면 공통 스타일
 import { ToastProvider } from "../lib/toast"; // 성공 알림 토스트 (화면 어디서나 useToast 로 부른다)
 
+// 목차를 받지 못하면 버튼과 직접 질문을 사용할 수 있게 둔다. 서버가 false를 응답하면 숨긴다.
+const unavailableToc: Toc = { enabled: true, items: [] };
+
 // 사이드 메뉴를 업무별 그룹으로 나눈다. title 이 없는 그룹(대시보드)은 제목 없이 맨 위에 놓인다.
 // adminOnly 는 관리자에게만 그룹째 "보이게" 하는 표시일 뿐이다.
 // 메뉴를 숨기는 건 편의이고, 실제 권한은 서버가 검사한다(담당자가 주소를 직접 쳐도 API 가 403 을 준다).
@@ -91,7 +94,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(() => {
     try { return typeof window !== "undefined" && window.localStorage.getItem("sidebar-collapsed") === "1"; } catch { return false; }
   });
-  const [toc, setToc] = useState<Toc | null>(null); // 안내 챗봇 목차 (받기 전·실패·꺼짐이면 null 또는 enabled=false → 열기 버튼 없음)
+  const [remoteToc, setRemoteToc] = useState<Toc | null>(null); // null은 목차 확인 중
+  const toc = remoteToc ?? unavailableToc;
   const tocAsked = useRef(false); // 목차는 페이지를 열 때 한 번만 부른다 (실패해도 다시 부르지 않는다)
   const openButton = useRef<HTMLButtonElement>(null); // 앱바의 햄버거 버튼 (닫을 때 포커스를 돌려준다)
   const closeButton = useRef<HTMLButtonElement>(null); // 드로어의 닫기 버튼 (열 때 포커스를 옮긴다)
@@ -108,10 +112,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   }, [attempt, router]);
 
   useEffect(() => {
-    // 로그인 확인 뒤 챗봇 목차를 한 번만 부른다. 임시 비밀번호 상태에서는 부르지 않는다. 실패(403·네트워크)는 버튼을 안 보이게 할 뿐 재시도하지 않는다
+    // 로그인 확인 뒤 목차를 한 번 부른다. 임시 비밀번호 상태에서는 부르지 않는다.
     if (!me || me.must_change_password || tocAsked.current) return;
     tocAsked.current = true;
-    api<Toc>("/chat/guide/toc").then(setToc).catch(() => {});
+    api<Toc>("/chat/guide/toc").then(setRemoteToc).catch(() => setRemoteToc(unavailableToc));
   }, [me]);
 
   function dismissNotice() {
@@ -153,7 +157,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
     };
   }, [menuOpen, closeMenu]);
 
-  const chatReady = !!me && !me.must_change_password && !!toc?.enabled; // 열기 버튼·패널을 둘지: 켜져 있을 때만 (꺼짐·실패면 없음)
+  const chatReady = !!me && !me.must_change_password && !!toc?.enabled; // 서버가 기능 꺼짐을 명시한 경우만 숨긴다 (로그인과 비밀번호 변경 조건은 그대로).
 
   function toggleSidebar() {
     const next = !collapsed;
@@ -247,16 +251,15 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </div>
           )}
           {/* 유예 중 관리자 안내: 로그인한 뒤 닫을 때까지 모든 화면 위에 보인다 */}
-          <main hidden={!me} style={S.main}>{!me?.must_change_password && children}</main>
+          <main hidden={!me} style={S.main} className="app-main">{!me?.must_change_password && children}</main>
           {/* 각 화면 내용. 로그인 확인 전에도 그려 두되(Next.js 가 화면 구조를 미리 검사할 수 있게) 확인 전까지는 숨긴다.
               데이터는 화면이 아니라 서버가 지킨다: 로그인 안 한 상태의 API 호출은 401 → 로그인 화면 */}
         </div>
-        {chatReady && toc && (
-          <Suspense fallback={null}>
-            <ChatPopup items={toc.items} menuOpen={menuOpen} />
-          </Suspense>
-        )}
       </div>
+      {/* 본문과 나란히 놓이는 flex 항목에서 팝업을 분리한다. */}
+      {chatReady && toc && (
+        <ChatPopup items={toc.items} tocPending={remoteToc === null} menuOpen={menuOpen} />
+      )}
     </MeContext.Provider>
     </ToastProvider>
   );
