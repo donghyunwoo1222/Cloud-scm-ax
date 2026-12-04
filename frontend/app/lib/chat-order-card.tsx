@@ -19,7 +19,7 @@ export function OrderCard({ entry, onAct, onAgain, onNavigate }: {
   return (
     <div className="chat-result chat-order">
       <strong>발주 초안 확인</strong>
-      <p className="chat-result-summary">이대로 발주 초안을 만들까요? 아직 만들지 않았어요.{until && ` ${until}까지 확정할 수 있어요.`}</p>
+      <p className="chat-result-summary">이대로 발주 초안을 만들까요?{until && ` ${until}까지 확정할 수 있어요.`}</p>
       <div className="chat-result-scroll">
         <table className="card-table chat-result-table" role="table" aria-label="발주 초안 품목">
           <thead>
@@ -28,7 +28,9 @@ export function OrderCard({ entry, onAct, onAgain, onNavigate }: {
           <tbody>
             {card.rows.map((r) => (
               <tr key={r.key} role="row">
-                <td role="cell" data-label="품목" data-empty={r.product === "" ? "" : undefined}>{r.product}</td>
+                <td role="cell" data-label="품목" data-empty={!r.product && !r.warning ? "" : undefined}>
+                  {r.product}{r.warning && <small className="chat-order-warning">{r.warning}</small>}
+                </td>
                 <td role="cell" data-label="수량" data-empty={r.quantity === "" ? "" : undefined}>{r.quantity}</td>
               </tr>
             ))}

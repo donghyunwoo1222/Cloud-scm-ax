@@ -1625,6 +1625,7 @@ details.reason > p {
 .chat-order-intro p { margin: 0; flex: 1 1 12rem; overflow-wrap: anywhere; }
 .chat-order-intro button { min-height: var(--chip-min); padding-inline: var(--space-sm); font-size: var(--text-sm); }
 .chat-order-notes { color: var(--color-muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.chat-order-warning { display: block; color: var(--color-muted-foreground); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .chat-order-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-sm); }
 .chat-order-result p { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .chat-order-result { display: grid; gap: var(--space-xs); }

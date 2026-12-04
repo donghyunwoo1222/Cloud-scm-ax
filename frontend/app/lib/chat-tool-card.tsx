@@ -2,7 +2,7 @@
 
 import Link from "next/link"; // 화면 이동 링크
 
-import { CardModel, EMPTY_TEXT, ToolReply, chipNames, toCard } from "./chat-tools"; // 순수 함수(시험 대상)
+import { CardModel, Chip, EMPTY_TEXT, ToolReply, chipsFor, toCard } from "./chat-tools"; // 순수 함수(시험 대상)
 
 // 도구 결과 카드: 제목 · 한 줄 요약 · 표 · 화면 링크. 값은 모두 글자로만 그린다(HTML 로 해석하지 않는다)
 // 표는 휴대폰에서 card-table 규칙으로 카드로 바뀐다: 같은 DOM 하나, 칸마다 data-label (값이 없는 칸은 data-empty 로 숨김)
@@ -37,16 +37,16 @@ export function ToolCard({ card, onNavigate }: { card: CardModel; onNavigate: ()
 }
 
 // 도구 답 하나: 되묻기면 후보 이름 칩, 조회면 결과 카드. 안내 문장(message)은 호출한 쪽이 위에 그린다
-export function ToolBody({ tool, canAsk, onPick, onNavigate }: {
-  tool: ToolReply; canAsk: boolean; onPick: (name: string) => void; onNavigate: () => void;
+export function ToolBody({ tool, canPick, onPick, onNavigate }: {
+  tool: ToolReply; canPick: (chip: Chip) => boolean; onPick: (chip: Chip) => void; onNavigate: () => void;
 }) {
-  const chips = tool.kind === "NEED_INFO" ? chipNames(tool.candidates) : [];
+  const chips = chipsFor(tool);
   return (
     <>
       {tool.kind === "TOOL" && tool.result && <ToolCard card={toCard(tool.result)} onNavigate={onNavigate} />}
       {chips.length > 0 && (
         <div className="chat-chips" role="group" aria-label="후보 이름">
-          {chips.map((n) => <button key={n} type="button" className="chat-chip" disabled={!canAsk} onClick={() => onPick(n)}>{n}</button>)}
+          {chips.map((chip, i) => <button key={i} type="button" className="chat-chip" disabled={!canPick(chip)} onClick={() => onPick(chip)}>{chip.label}</button>)}
         </div>
       )}
     </>

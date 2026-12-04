@@ -3,17 +3,24 @@
 // - 성공이면 응답의 data 를(목록은 apiList 로 data·meta 를), 실패면 서버의 error.code·message 를 담은 ApiError 를 던진다.
 // - 401(로그인 필요)이면 로그인 화면으로 보낸다.
 
-import { loginUrlFor } from "./safe-next"; // 로그인이 풀렸을 때 가던 곳을 기억시키는 로그인 주소
+import { loginUrlFor } from "./safe-next.ts"; // 로그인이 풀렸을 때 가던 곳을 기억시키는 로그인 주소
 
 // 서버가 돌려준 오류 한 건 (서버 형식: {"error": {"code", "message", "details"}})
 export class ApiError extends Error {
+  status: number; // HTTP 상태 코드 (예: 401, 409)
+  code: string; // 화면이 분기할 영문 코드 (예: DUPLICATE_SKU)
+  details: unknown; // 어느 칸이 문제인지 등 (없으면 null)
+
   constructor(
-    public status: number, // HTTP 상태 코드 (예: 401, 409)
-    public code: string, // 화면이 분기할 영문 코드 (예: DUPLICATE_SKU)
+    status: number,
+    code: string,
     message: string, // 화면에 그대로 보여줄 한국어 문장
-    public details: unknown = null, // 어느 칸이 문제인지 등 (없으면 null)
+    details: unknown = null,
   ) {
     super(message); // Error 의 message 로 저장
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
 }
 
@@ -22,6 +29,8 @@ type Options = {
   body?: unknown; // 보낼 JSON 본문 (FormData 면 파일 업로드: 그대로 보낸다)
   redirectOn401?: boolean; // 401 이면 로그인 화면으로 보낼지 (로그인 요청 자체는 false)
   headers?: Record<string, string>; // 더 붙일 헤더 (예: Idempotency-Key, #190)
+  timeoutMs?: number; // 지정한 요청에만 응답 시간 제한을 둔다
+  signal?: AbortSignal; // 화면에서 요청을 취소할 때 쓰는 신호
 };
 
 // 목록 응답의 쪽 정보 (서버 meta)
@@ -59,6 +68,14 @@ export async function apiListAll<T>(path: string): Promise<T[]> {
 // 요청을 보내고 성공 본문(JSON)을 돌려주거나 ApiError 를 던지는 공통 부분
 async function request(path: string, options: Options) {
   const { method = "GET", body, redirectOn401 = true, headers: extra } = options; // 기본값: GET, 401 이면 이동
+  const timeout = options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs);
+  const signal = timeout && options.signal ? AbortSignal.any([options.signal, timeout]) : timeout ?? options.signal;
+  function checkAbort() {
+    if (timeout?.aborted && signal?.reason === timeout.reason) {
+      throw new ApiError(0, "TIMEOUT", "응답이 늦어요. 다시 보내 주세요.");
+    }
+    signal?.throwIfAborted();
+  }
   let response: Response; // 서버 응답
   try {
     response = await fetch(`/api/v1${path}`, {
@@ -67,14 +84,18 @@ async function request(path: string, options: Options) {
       headers: body === undefined || body instanceof FormData ? extra : { "Content-Type": "application/json", ...extra }, // 본문이 JSON 일 때만 표시 + 더 붙일 헤더
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body), // 객체 → JSON 문자열
       credentials: "same-origin", // 같은 주소의 쿠키(로그인 토큰)를 자동으로 붙인다
+      signal,
     });
   } catch {
+    checkAbort();
     throw new ApiError(0, "NETWORK_ERROR", "서버에 연결할 수 없습니다."); // 서버가 꺼졌거나 네트워크 끊김
   }
+  checkAbort();
 
   if (response.status === 204) return null; // 본문 없는 성공 (예: 로그아웃)
 
   const json = await response.json().catch(() => null); // JSON 이 아니면 null (예: 백엔드가 꺼져 프록시 오류 화면이 온 경우)
+  checkAbort(); // 응답 헤더가 먼저 와도 본문을 받는 동안 취소될 수 있다
 
   if (response.ok && json) return json; // 성공: 본문 전체 ({"data": ..., "meta": ...})
 

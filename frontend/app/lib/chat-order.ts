@@ -3,21 +3,26 @@
 // 흐름: 글 → POST /chat/orders(제안, LLM 1번) → 확인 카드 → [확정] POST /chat/orders/confirm 이 초안(DRAFT)을 만든다 / [취소] POST /chat/orders/cancel
 // 서버로 보내는 값은 "사용자가 쓴 글"과 "제안이 준 토큰"뿐이다. 카드의 표 값(품목·수량)은 서버로 돌려보내지 않는다.
 import { errorText, sourceHref } from "./chat.ts"; // 개인정보·분당 한도·하루 한도 문장과 사이트 안 경로 검사는 기존 챗봇과 같은 것을 쓴다
+import { CHAT_TIMEOUT_MS, type ChatApi } from "./chat-tools.ts";
 
 export const ORDER_INTRO = "어떤 품목을 얼마나 발주할까요? (예: 부족한 재고 전부)"; // [발주 초안 만들기]를 누르면 보이는 안내
 
-type ApiCall = <T>(path: string, options: { method: "POST"; body: unknown }) => Promise<T>; // api() 와 같은 모양 (시험에서 가짜로 바꿔 끼운다)
 type ErrorLike = { status: number; code: string; details?: unknown }; // ApiError 와 같은 칸
 
 // POST /chat/orders 응답
-export type ProposalReply = { outcome: string; message: string; lines: { n: number; product: string; quantity: string }[]; token: string | null; expires_at: string | null };
+export type ProposalReply = {
+  outcome: string; message: string; token: string | null; expires_at: string | null;
+  lines: { n: number; product: string; quantity: string; warning?: string | null }[];
+  excluded?: { n: number; label: string | null; reason_code: string }[];
+  truncated?: { total: number; shown: number } | null;
+};
 // POST /chat/orders/confirm 응답
 export type ConfirmReply = { outcome: string; message: string; purchase_orders?: { id: number; po_number: string; path: string }[] };
 // POST /chat/orders/cancel 응답
 export type CancelReply = { outcome: string; message: string };
 
 // 확인 카드가 그릴 모양. token 은 상태에만 두고 화면에는 그리지 않는다
-export type ProposalCard = { token: string; rows: { key: string; product: string; quantity: string }[]; notes: string[]; expiresAt: string | null };
+export type ProposalCard = { token: string; rows: { key: string; product: string; quantity: string; warning?: string }[]; notes: string[]; expiresAt: string | null };
 // 카드의 단계: ready(누를 수 있음) → confirming·cancelling(요청 중, 버튼 꺼짐) → created·cancelled·closed(끝, 다시 안 눌림)
 export type OrderPhase = "ready" | "confirming" | "cancelling" | "created" | "cancelled" | "closed";
 export type PoLink = { key: string; label: string; href: string };
@@ -31,13 +36,35 @@ export function noteLines(message: string): string[] {
   return String(message ?? "").split("\n").slice(1).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("•"));
 }
 
+// 서버 chat_order.NOTE와 같은 제외 사유. 새 코드는 일반 안내를 쓴다
+const EXCLUSION_TEXT = new Map([
+  ["UNKNOWN_NUMBER", "목록에 없는 번호예요"],
+  ["DUPLICATE", "같은 번호가 여러 번 있어 건너뛰었어요"],
+  ["BAD_QUANTITY", "수량이 올바르지 않아요"],
+  ["NOT_DIVISIBLE", "박스 품목이에요. 3박스처럼 박스 수로 보내 주세요"],
+  ["TOO_MANY", "추천 수량의 3배를 넘어요"],
+  ["ALREADY_DRAFT", "이미 작성 중 발주서에 있어요"],
+  ["ALREADY_APPROVED", "이미 승인된 발주서에 있어 제외했어요"],
+]);
+
 // 제안 응답 → 확인 카드. 확정할 수 없는 모양(OK 가 아님, 토큰·줄 없음)이면 null
 export function toProposalCard(r: ProposalReply): ProposalCard | null {
   if (r?.outcome !== "OK" || typeof r.token !== "string" || r.token === "" || !Array.isArray(r.lines) || r.lines.length === 0) return null;
+  const notes = Array.isArray(r.excluded)
+    ? r.excluded.flatMap((item) => {
+      if (!item || !Number.isInteger(item.n)) return [];
+      const label = typeof item.label === "string" && item.label ? ` ${item.label}` : "";
+      return [`${item.n}번${label}: ${EXCLUSION_TEXT.get(item.reason_code) ?? "제외했어요"}`];
+    })
+    : noteLines(r.message);
+  if (r.truncated) notes.push(`추천 ${r.truncated.total}개 중 앞 ${r.truncated.shown}개만 보여요`);
   return {
     token: r.token,
-    rows: r.lines.map((l, i) => ({ key: String(i), product: String(l?.product ?? ""), quantity: String(l?.quantity ?? "") })),
-    notes: noteLines(r.message),
+    rows: r.lines.map((l, i) => ({
+      key: String(i), product: String(l?.product ?? ""), quantity: String(l?.quantity ?? ""),
+      warning: typeof l?.warning === "string" && l.warning.trim() ? l.warning : undefined,
+    })),
+    notes,
     expiresAt: typeof r.expires_at === "string" ? r.expires_at : null,
   };
 }
@@ -91,10 +118,10 @@ export type ProposeOutcome =
   | { kind: "TEXT"; text: string; end: boolean }
   | { kind: "FAIL"; text: string; end: boolean };
 
-export async function proposeOrder(api: ApiCall, question: string): Promise<ProposeOutcome> {
+export async function proposeOrder(api: ChatApi, question: string, signal?: AbortSignal): Promise<ProposeOutcome> {
   let r: ProposalReply;
   try {
-    r = await api<ProposalReply>("/chat/orders", { method: "POST", body: { question } }); // 사용자가 쓴 글만 보낸다 (history 없음)
+    r = await api<ProposalReply>("/chat/orders", { method: "POST", body: { question }, timeoutMs: CHAT_TIMEOUT_MS, signal }); // 사용자가 쓴 글만 보낸다 (history 없음)
   } catch (e) {
     const { text, off } = orderErrorText(toLike(e));
     return { kind: "FAIL", text, end: off };
@@ -148,16 +175,16 @@ function failed(e: unknown, action: "confirm" | "cancel"): Settled {
 }
 
 // 카드 하나의 [확정]·[취소] 실행기. api 를 주입받는다. 같은 카드에서 요청 중이거나 이미 끝났으면 요청을 보내지 않고 null (연타 방지)
-export function createOrderRunner(api: ApiCall) {
+export function createOrderRunner(api: ChatApi) {
   const busy = new Set<string>(); // 요청 중인 카드의 key (상태 갱신보다 먼저 막으려고 일반 집합으로 즉시 잠근다)
   return {
-    async act(cardKey: string, entry: OrderEntry, action: "confirm" | "cancel", onPhase?: (e: OrderEntry) => void): Promise<OrderEntry | null> {
+    async act(cardKey: string, entry: OrderEntry, action: "confirm" | "cancel", onPhase?: (e: OrderEntry) => void, signal?: AbortSignal): Promise<OrderEntry | null> {
       if (entry.phase !== "ready" || busy.has(cardKey)) return null;
       busy.add(cardKey);
       onPhase?.({ ...entry, phase: action === "confirm" ? "confirming" : "cancelling", result: undefined }); // 버튼이 곧바로 꺼지게
       try {
         const path = action === "confirm" ? "/chat/orders/confirm" : "/chat/orders/cancel";
-        const r = await api<ConfirmReply | CancelReply>(path, { method: "POST", body: { token: entry.card.token } }); // 토큰만 보낸다
+        const r = await api<ConfirmReply | CancelReply>(path, { method: "POST", body: { token: entry.card.token }, timeoutMs: CHAT_TIMEOUT_MS, signal }); // 토큰만 보낸다
         return { ...entry, ...settled(action, r) };
       } catch (e) {
         return { ...entry, ...failed(e, action) };

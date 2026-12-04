@@ -2,15 +2,18 @@
 
 import Link from "next/link"; // 출처·목차의 화면 이동 링크
 import { usePathname } from "next/navigation"; // 지금 화면 경로 ("이 화면 안내")
-import { KeyboardEvent, useEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
+import { KeyboardEvent, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
 
 import { ApiError, api } from "./api"; // 공통 API 호출 함수
-import { Answer, GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
+import { GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
 import { ORDER_INTRO, createOrderRunner, proposeOrder } from "./chat-order"; // 발주 초안 제안·확정·취소 순수 함수 (#314)
 import { OrderCard } from "./chat-order-card"; // 발주 초안 확인 카드
 import { ToolBody } from "./chat-tool-card"; // 도구 결과 카드·되묻기 칩
-import { SendSource, ToolReply, toAnswer, toolsAreOff, viaTools } from "./chat-tools"; // 도구 경로 순수 함수
+import { Chip, SendSource, chipErrorText, createAsker, selectPick } from "./chat-tools"; // 도구 경로 순수 함수
 import { useSubmitLock } from "./submit-lock"; // 전송 중 연타 잠금
+
+const ask = createAsker(api, { tools: "/chat/tools", guide: "/chat/guide" });
+const requestError = (e: unknown) => e instanceof ApiError ? e : { status: 0, code: "NETWORK_ERROR" };
 
 // 안내 챗봇 패널. 대화는 이 컴포넌트의 React 상태(메모리)에만 있다: 새로고침하면 사라지고, 닫아도(hidden) 유지되고, 화면을 옮겨도 유지된다
 // (패널을 감싼 (app) 레이아웃이 계속 떠 있어서). 질문·답 글은 어디에도 저장하거나 기록하지 않는다
@@ -28,6 +31,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   const [text, setText] = useState(""); // 입력 중인 글
   const [tocOpen, setTocOpen] = useState(true); // 목차 펼침 (대화를 시작하면 접는다)
   const seq = useRef(0); // 대화 칸 번호
+  const requests = useRef<AbortController>(null); // 열린 패널에서 시작한 요청은 같은 취소 신호를 쓴다
   const input = useRef<HTMLTextAreaElement>(null); // 입력창 (열면 포커스)
   const body = useRef<HTMLDivElement>(null); // 스크롤 영역 (새 답이 오면 아래로)
   const panel = useRef<HTMLElement>(null); // 패널 전체 (포커스가 안에 있는지 확인)
@@ -40,9 +44,19 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   orderRunner.current ??= createOrderRunner(api); // 카드의 확정·취소 (같은 카드 연타는 1번)
   const feedbackBusy = useRef(new Set<number>()); // 피드백을 보내는 중인 답 칸 (같은 순간 두 번 눌러도 1번만)
 
+  const history = buildHistory(turns);
   const doneCount = turns.filter((t) => t.reply !== null && !t.order).length; // 답이 온 질문 수
   const verdict = checkSend(text, doneCount); // 보낼 수 있는지
   const full = doneCount >= MAX_TURNS && !noInput; // 10개 차면 입력 대신 새 대화 안내
+
+  useLayoutEffect(() => {
+    if (!open) {
+      dispatch({ type: "CANCEL_PENDING" }); // 닫아도 남는 대화에서 대기 표시와 카드 잠금을 풀어 준다
+      return;
+    }
+    requests.current = new AbortController();
+    return () => requests.current?.abort(); // 패널 숨김과 언마운트 모두 같은 요청을 취소한다
+  }, [open]);
 
   useEffect(() => {
     if (open) (input.current ?? closeRef.current)?.focus(); // 열 때만 입력창으로, 입력창이 없으면 닫기 버튼으로
@@ -61,35 +75,42 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   async function send(question: string, source: SendSource) {
     const fromInput = source === "input";
     await lock.run(async () => {
-      const history = buildHistory(turns); // 성공한 질문과 출처 ID 만
+      const signal = requests.current!.signal;
       const key = ++seq.current;
-      dispatch({ type: "SEND_START", key, question }); // "보내는 중…" 으로 보이고 오류 줄을 비운다
+      dispatch({ type: "SEND_START", key, question, fromChip: source === "chip" ? true : undefined });
       setTocOpen(false);
       try {
-        let tool: ToolReply | undefined; // 도구 경로의 답 (조회 결과·되묻기·지원 안 함)
-        let reply: Answer | undefined;
-        if (viaTools(source, toolsOff.current)) {
-          try {
-            const r = await api<ToolReply>("/chat/tools", { method: "POST", body: { question, history } });
-            if (r.kind !== "GUIDE") { tool = r; reply = toAnswer(r); } // GUIDE(사용 방법 질문)는 아래에서 기존 안내 답으로 이어 간다
-          } catch (e) {
-            if (!(e instanceof ApiError && toolsAreOff(e))) throw e; // 꺼짐 신호만 기존 흐름으로, 나머지 오류는 아래 공통 처리
-            toolsOff.current = true;
-          }
-        }
-        reply ??= await api<Answer>("/chat/guide", { method: "POST", body: { question, history } });
+        const answer = await ask(question, history, source, toolsOff.current, signal, () => { toolsOff.current = true; });
+        if (signal.aborted) return;
         refocus.current = panel.current?.contains(document.activeElement) ?? false; // 아직 입력창이 있을 때의 포커스 위치
-        dispatch({ type: "SEND_OK", key, reply, tool }); // 답을 붙인다
+        dispatch({ type: "SEND_OK", key, ...answer });
         if (fromInput) setText(""); // 성공하면 입력창을 비운다
       } catch (e) {
+        if (signal.aborted) return;
         if (!fromInput) setText((cur) => cur || question); // 입력창의 글은 그대로 두고, 목차에서 보낸 질문은 비어 있을 때만 돌려놓는다
-        const like = e instanceof ApiError ? e : { status: 0, code: "NETWORK_ERROR" };
+        const like = requestError(e);
         if (hidesInput(like)) {
           refocus.current = panel.current?.contains(document.activeElement) ?? false;
           dispatch({ type: "DISABLED", key, error: errorText(like) }); // 실패한 질문은 빼고 입력창을 숨긴다
         } else {
-          dispatch({ type: "SEND_FAIL", key, error: errorText(like) }); // 실패한 질문은 목록에서 빼고 (서버에도 보내지 않는다) 오류 줄
+          dispatch({ type: "SEND_FAIL", key, error: source === "chip" ? chipErrorText(like, false) : errorText(like) });
         }
+      }
+    });
+  }
+
+  async function chooseChip(key: number, chip: Chip) {
+    (input.current ?? fullNew.current ?? closeRef.current)?.focus(); // 선택한 버튼이 카드로 바뀌어도 포커스를 잃지 않는다
+    if (!chip.pick) return send(chip.label, "chip");
+    const pick = chip.pick;
+    await lock.run(async () => {
+      const signal = requests.current!.signal;
+      dispatch({ type: "NOTICE", error: "" });
+      try {
+        const answer = await selectPick(api, pick, signal);
+        if (!signal.aborted) dispatch({ type: "SEND_OK", key, ...answer }); // 원래 질문 칸에 결과만 붙인다
+      } catch (e) {
+        if (!signal.aborted) dispatch({ type: "NOTICE", error: chipErrorText(requestError(e), true) });
       }
     });
   }
@@ -97,10 +118,12 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   // 발주 초안 제안: 입력창 글을 /chat/orders 로 보낸다(LLM 1번). 카드가 뜨면 모드를 끝내고, 안내 글이면 모드를 유지해 다시 쓰게 한다
   async function sendOrder(question: string) {
     await lock.run(async () => {
+      const signal = requests.current!.signal;
       const key = ++seq.current;
       dispatch({ type: "SEND_START", key, question });
       setTocOpen(false);
-      const o = await proposeOrder(api, question); // 오류는 안에서 문장으로 바뀌어 온다 (던지지 않는다)
+      const o = await proposeOrder(api, question, signal); // 오류는 안에서 문장으로 바뀌어 온다 (던지지 않는다)
+      if (signal.aborted) return;
       if (o.kind === "FAIL") {
         if (o.end) setOrderMode(false);
         dispatch({ type: "SEND_FAIL", key, error: o.text }); // 질문은 목록에서 빼고 입력창 글은 남긴다
@@ -122,8 +145,9 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   async function actOrder(key: number, action: "confirm" | "cancel") {
     const order = turns.find((t) => t.key === key)?.order;
     if (!order) return;
-    const next = await orderRunner.current!.act(String(key), order, action, (e) => dispatch({ type: "ORDER_SET", key, order: e }));
-    if (next) dispatch({ type: "ORDER_SET", key, order: next });
+    const signal = requests.current!.signal;
+    const next = await orderRunner.current!.act(String(key), order, action, (e) => dispatch({ type: "ORDER_SET", key, order: e }), signal);
+    if (next && !signal.aborted) dispatch({ type: "ORDER_SET", key, order: next });
   }
 
   function startOrder() {
@@ -136,12 +160,12 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
     if (feedbackBusy.current.has(key)) return;
     feedbackBusy.current.add(key);
     dispatch({ type: "FEEDBACK_START", key });
+    const signal = requests.current!.signal;
     try {
-      await api("/chat/guide/feedback", { method: "POST", body: { helpful } }); // 응답 recorded=false(그날 상한)여도 사용자가 할 일이 없어 같은 "고마워요"
-      dispatch({ type: "FEEDBACK_OK", key }); // 새 대화로 칸이 사라졌으면 아무것도 붙지 않는다
+      await api("/chat/guide/feedback", { method: "POST", body: { helpful }, signal });
+      if (!signal.aborted) dispatch({ type: "FEEDBACK_OK", key });
     } catch (e) {
-      const like = e instanceof ApiError ? e : { status: 0, code: "NETWORK_ERROR" };
-      dispatch({ type: "FEEDBACK_FAIL", key, message: feedbackErrorText(like) }); // 그 답 칸에만
+      if (!signal.aborted) dispatch({ type: "FEEDBACK_FAIL", key, message: feedbackErrorText(requestError(e)) });
     } finally {
       feedbackBusy.current.delete(key);
     }
@@ -161,9 +185,15 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   }
 
   function newChat() {
+    requests.current?.abort();
+    const controller = new AbortController();
+    requests.current = controller;
     setOrderMode(false);
     dispatch({ type: "NEW_CHAT" }); // 목록·이전 대화·오류 줄을 비운다 (입력 중인 글과 입력 숨김은 남긴다)
     setTocOpen(true);
+    requestAnimationFrame(() => {
+      if (!controller.signal.aborted) (input.current ?? closeRef.current)?.focus();
+    });
   }
 
   function showToc() {
@@ -193,7 +223,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
       {/* ESC: 키 이벤트는 포커스가 패널 안에 있을 때만 여기로 온다 */}
       <div className="chat-head">
         <strong>사용법 안내</strong>
-        <button type="button" disabled={turns.length === 0 || lock.busy || turns.some((t) => t.order?.phase === "confirming" || t.order?.phase === "cancelling")} onClick={newChat}>새 대화</button>
+        <button type="button" disabled={turns.length === 0} onClick={newChat}>새 대화</button>
         <button type="button" ref={closeRef} className="chat-close" aria-label="사용법 안내 닫기" onClick={onClose}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
@@ -213,7 +243,11 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
                 <div className="chat-a">
                   {!t.order && t.tool?.kind !== "TOOL" && <p className="chat-text">{t.reply.answer}</p>}{/* 조회 결과는 message 가 카드 제목과 같아 카드만 그린다 */}
                   {t.order && <OrderCard entry={t.order} onAct={(a) => void actOrder(t.key, a)} onAgain={startOrder} onNavigate={onNavigate} />}
-                  {t.tool && <ToolBody tool={t.tool} canAsk={canAsk} onPick={(n) => void send(n, "chip")} onNavigate={onNavigate} />}
+                  {t.tool && (
+                    <ToolBody tool={t.tool}
+                      canPick={(chip) => !lock.busy && !noInput && t.key === turns.at(-1)?.key && (!full || Boolean(chip.pick))}
+                      onPick={(chip) => void chooseChip(t.key, chip)} onNavigate={onNavigate} />
+                  )}
                   {t.reply.kind === "NOT_FOUND" && <button type="button" onClick={showToc}>목차 보기</button>}
                   {t.reply.sources.map((s) => {
                     const href = sourceHref(s.path); // 링크는 서버가 준 경로만, 사이트 안 경로일 때만
@@ -230,6 +264,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
                       <button type="button" disabled={!canGiveFeedback(t.feedback)} onClick={() => void sendFeedback(t.key, false)}>아니에요</button>
                       {t.feedback?.state === "done" && <small>의견 고마워요</small>}
                       {t.feedback?.state === "error" && <small className="chat-feedback-error">{t.feedback.message}</small>}
+                      {t.feedback?.state === "interrupted" && <small>의견 전송 여부를 확인할 수 없어요.</small>}
                     </div>
                   )}
                 </div>
