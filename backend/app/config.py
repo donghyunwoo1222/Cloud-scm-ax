@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     signup_rate_limit_enabled: bool = False  # 로컬 기본 꺼짐. 배포 설정에서 활성화한다.
     signup_rate_limit_window_seconds: int = Field(3600, ge=1, le=2147483647)
     signup_rate_limit_max_attempts: int = Field(5, ge=1, le=2147483647)
+    signup_rate_limit_daily_max: int = Field(50, ge=0, le=2147483647)  # 서비스 전체 하루(서울 날짜) 가입 완료 상한. 0이면 가입을 모두 막는다(끔 아님)
     trusted_proxy_count: int = Field(0, ge=0)  # 0이면 소켓 주소만 사용한다.
     api_docs_enabled: bool = False  # API_DOCS_ENABLED: production 에서도 /docs·/redoc·/openapi.json 을 열려면 true (development 는 항상 열림)
     database_url: str  # DB 주소 (DATABASE_URL), 기본값 없음: 비어 있으면 시작할 때 바로 오류

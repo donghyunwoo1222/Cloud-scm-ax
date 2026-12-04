@@ -1,15 +1,18 @@
 """회사 가입 시도 횟수는 가입 트랜잭션보다 먼저 확정한다."""
 
 import hmac
+from datetime import datetime, time, timedelta
 from ipaddress import IPv6Address, ip_address
 from math import ceil
 
 from fastapi import Request
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.clock import SEOUL
 from app.config import settings
 from app.errors import AppError
+from app.models import Company
 
 
 def normalize_ip(value: str) -> str:
@@ -61,4 +64,22 @@ def check_signup(request: Request, db: Session) -> None:
         db.rollback()
         raise AppError(429, "TOO_MANY_ATTEMPTS", "가입 요청이 많습니다. 잠시 후 다시 시도해 주세요.",
                        headers={"Retry-After": str(max(1, ceil(remaining)))})
+    check_daily_cap(db)  # IP 검사를 통과한 요청만 본다. 막히면 이 IP의 시도도 롤백된다.
     db.commit()  # 뒤에서 회사 생성이 실패해도 가입 시도는 남긴다.
+
+
+def check_daily_cap(db: Session) -> None:
+    """서비스 전체 하루(서울 날짜) 가입 상한. 시도가 아니라 실제로 만들어진 회사 수를 센다.
+
+    실패한 시도(이메일 중복 등)로 상한을 채워 그날 정상 가입을 막을 수 없게 하려는 것이다.
+    0은 "끔"이 아니라 "가입 전부 막음"(긴급 차단)이다. 제한을 끄려면 SIGNUP_RATE_LIMIT_ENABLED=false.
+    """
+    now = datetime.now(SEOUL)
+    today = datetime.combine(now.date(), time(), SEOUL)  # 서울 오늘 0시
+    # shortcut: 잠금 없이 세므로 동시에 들어온 가입 수만큼 상한을 넘을 수 있다, 정확히 막아야 하면 advisory lock 을 건다
+    created = db.scalar(select(func.count()).select_from(Company).where(Company.created_at >= today))
+    if created >= settings.signup_rate_limit_daily_max:
+        db.rollback()
+        wait = ceil((today + timedelta(days=1) - now).total_seconds())  # 서울 자정까지
+        raise AppError(429, "TOO_MANY_ATTEMPTS", "오늘 받을 수 있는 가입 신청이 모두 찼습니다. 내일 다시 시도해 주세요.",
+                       headers={"Retry-After": str(max(1, wait))})
