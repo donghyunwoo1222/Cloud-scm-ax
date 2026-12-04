@@ -135,3 +135,46 @@ def test_demo_account_option_hashes_passwords(session):
         assert account.email == demo_data.ACCOUNT_EMAILS[role]
         assert account.password_hash != passwords[role]
         assert verify_password(passwords[role], account.password_hash)
+
+
+def test_into_admin_adds_only_to_that_company(session, world):
+    admin = demo_data.find_admin(session, " ADMIN@a.test ")  # 공백·대소문자는 무시한다
+    assert admin is world["a_admin"]
+    other_before = {m: len(demo_rows(session, world["b_company"], m)) for m in (Supplier, Product, InventoryMovement, PurchaseOrder, User)}
+    company = demo_data.create_demo(session, TODAY, into_user=admin)
+    session.commit()
+    assert company is world["a_company"]
+    assert [len(demo_rows(session, company, m)) for m in (Supplier, Product, PurchaseOrder, InventoryMovement, User)] == [3, 6, 5, 138, 2]
+    assert session.scalar(select(func.count()).select_from(Company)) == 2  # 새 회사가 없다
+    assert {u.email for u in demo_rows(session, company, User)} == {"admin@a.test", "staff@a.test"}  # 새 계정이 없다
+    assert world["a_supplier"].name == "A업체"  # 기존 행은 그대로
+    assert {m.created_by for m in demo_rows(session, company, InventoryMovement)} == {admin.id}
+    assert {m: len(demo_rows(session, world["b_company"], m)) for m in other_before} == other_before
+    assert all(stock.current_stock(company.id, session, p.id) >= 0 for p in demo_rows(session, company, Product))
+
+
+def test_into_admin_second_run_and_name_clash_do_nothing(session, world):
+    assert demo_data.create_demo(session, TODAY, into_user=world["a_admin"]) is not None
+    session.commit()
+    assert demo_data.create_demo(session, TODAY, into_user=world["a_admin"]) is None
+    assert len(demo_rows(session, world["a_company"], Product)) == 6
+    # 다른 회사에 시연 SKU 하나만 이미 있어도(이름이 겹쳐도) 아무것도 쓰지 않는다.
+    session.add(Product(company_id=world["b_company"].id, sku="CL-101", name="기존 품목", unit="개", unit_cost=1,
+                        default_supplier_id=world["b_supplier"].id))
+    session.commit()
+    assert demo_data.create_demo(session, TODAY, into_user=world["b_admin"]) is None
+    assert len(demo_rows(session, world["b_company"], Supplier)) == 1
+
+
+def test_into_admin_requires_active_admin(session, world):
+    assert demo_data.find_admin(session, "nobody@a.test") is None
+    assert demo_data.find_admin(session, "staff@a.test") is None
+    world["a_admin"].is_active = False
+    session.flush()
+    assert demo_data.find_admin(session, "admin@a.test") is None
+
+
+def test_into_admin_rejects_with_accounts(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["demo_data", "--into-admin-email", "a@a.test", "--with-accounts"])
+    with pytest.raises(SystemExit, match="--with-accounts"):
+        demo_data.main()

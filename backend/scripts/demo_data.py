@@ -6,8 +6,8 @@ import re
 from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import URL, create_engine, make_url, select, text
-from sqlalchemy.exc import ArgumentError
+from sqlalchemy import URL, create_engine, func, make_url, select, text
+from sqlalchemy.exc import ArgumentError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.security import MIN_PASSWORD_LENGTH, hash_password
@@ -29,6 +29,20 @@ from scripts.seed import REDIRECT_ENV_VARS, check_seed_allowed
 COMPANY_NAME = "온새미 생활유통 (시연 전용)"
 AUTHOR_EMAIL = "history@scm-demo.invalid"
 ACCOUNT_EMAILS = {"ADMIN": "admin@scm-demo.invalid", "STAFF": "staff@scm-demo.invalid"}
+# (업체명, 리드타임 일수, 메일). 기존 회사에 넣을 때 같은 이름이 이미 있으면 시연 데이터가 있는 것으로 본다.
+SUPPLIER_SPECS = (
+    ("다온 청소용품", 5, "clean@scm-demo.invalid"),
+    ("누리 수납용품", 4, "storage@scm-demo.invalid"),
+)
+# (공급업체 번호, SKU, 품목명, 원가, 안전재고)
+PRODUCT_SPECS = (
+    (0, "CL-101", "극세사 청소포", 1250, 24),
+    (0, "CL-102", "주방 수세미", 800, 25),
+    (1, "ST-201", "접이식 정리함", 5400, 10),
+    (1, "ST-202", "서랍 칸막이", 2300, 12),
+    (1, "ST-203", "케이블 정리 클립", 650, 5),
+    (1, "ST-204", "문걸이 수납 바구니", 3900, 8),
+)
 
 
 def check_demo_allowed(
@@ -52,31 +66,47 @@ def check_demo_allowed(
     return check_seed_allowed(app_env, host, url.database, host)
 
 
-def create_demo(db: Session, today: date, passwords: Mapping[str, str] | None = None) -> Company | None:
-    """새 회사만 추가한다. 이미 생성됐으면 None을 반환하고, 확정은 호출자가 맡는다."""
+def create_demo(
+    db: Session, today: date, passwords: Mapping[str, str] | None = None, into_user: User | None = None,
+) -> Company | None:
+    """시연 데이터를 추가한다. 이미 있으면 None을 반환하고, 확정은 호출자가 맡는다.
+
+    into_user 가 없으면 새 시연 회사를 만들고, 있으면 그 사용자의 회사에 추가만 한다(기존 행은 건드리지 않는다).
+    """
     # 아직 잠글 회사 행이 없으므로 DB 안에서 스크립트끼리 같은 번호의 잠금을 쓴다.
     db.execute(text("SELECT pg_advisory_xact_lock(44044, 44)"))
-    if db.scalar(select(Company.id).where(Company.name == COMPANY_NAME)) is not None:
-        return None
-    if db.scalar(select(User.id).where(User.email == AUTHOR_EMAIL)) is not None:
-        return None  # 시연 회사의 이름을 바꾼 뒤에도 중복 생성하지 않는다.
+    if into_user is not None:
+        # company_id 는 찾은 사용자의 값만 쓴다. 이력 작성자도 그 사용자다(새 계정을 만들지 않는다).
+        company, author = db.get(Company, into_user.company_id), into_user
+        taken = db.scalar(select(Supplier.id).where(
+            Supplier.company_id == company.id, Supplier.name.in_([name for name, _, _ in SUPPLIER_SPECS]),
+        )) or db.scalar(select(Product.id).where(
+            Product.company_id == company.id, Product.sku.in_([spec[1] for spec in PRODUCT_SPECS]),
+        ))
+        if taken is not None:
+            return None  # 시연 공급업체 이름이나 시연 SKU가 이미 있다.
+    else:
+        if db.scalar(select(Company.id).where(Company.name == COMPANY_NAME)) is not None:
+            return None
+        if db.scalar(select(User.id).where(User.email == AUTHOR_EMAIL)) is not None:
+            return None  # 시연 회사의 이름을 바꾼 뒤에도 중복 생성하지 않는다.
 
-    company = Company(name=COMPANY_NAME)
-    db.add(company)
-    db.flush()
+        company = Company(name=COMPANY_NAME)
+        db.add(company)
+        db.flush()
 
-    # 발주·입출고는 작성자 외래키가 필수다. 비활성이고 검증 가능한 비밀번호 해시도 없다.
-    author = User(company_id=company.id, name="시연 이력 작성자", email=AUTHOR_EMAIL,
-                  role="ADMIN", is_active=False, password_hash="disabled")
-    db.add(author)
-    if passwords is not None:
-        for role, email in ACCOUNT_EMAILS.items():
-            db.add(User(company_id=company.id, name="시연 관리자" if role == "ADMIN" else "시연 담당자",
-                        role=role, email=email, password_hash=hash_password(passwords[role])))
+        # 발주·입출고는 작성자 외래키가 필수다. 비활성이고 검증 가능한 비밀번호 해시도 없다.
+        author = User(company_id=company.id, name="시연 이력 작성자", email=AUTHOR_EMAIL,
+                      role="ADMIN", is_active=False, password_hash="disabled")
+        db.add(author)
+        if passwords is not None:
+            for role, email in ACCOUNT_EMAILS.items():
+                db.add(User(company_id=company.id, name="시연 관리자" if role == "ADMIN" else "시연 담당자",
+                            role=role, email=email, password_hash=hash_password(passwords[role])))
 
     suppliers = [
-        Supplier(company_id=company.id, name="다온 청소용품", lead_time_days=5, email="clean@scm-demo.invalid"),
-        Supplier(company_id=company.id, name="누리 수납용품", lead_time_days=4, email="storage@scm-demo.invalid"),
+        Supplier(company_id=company.id, name=name, lead_time_days=lead, email=email)
+        for name, lead, email in SUPPLIER_SPECS
     ]
     db.add_all(suppliers)
     db.flush()
@@ -84,14 +114,7 @@ def create_demo(db: Session, today: date, passwords: Mapping[str, str] | None = 
     products = [
         Product(company_id=company.id, sku=sku, name=name, unit="개", unit_cost=cost, safety_stock=safety,
                 default_supplier_id=suppliers[supplier].id)
-        for supplier, sku, name, cost, safety in (
-            (0, "CL-101", "극세사 청소포", 1250, 24),
-            (0, "CL-102", "주방 수세미", 800, 25),
-            (1, "ST-201", "접이식 정리함", 5400, 10),
-            (1, "ST-202", "서랍 칸막이", 2300, 12),
-            (1, "ST-203", "케이블 정리 클립", 650, 5),
-            (1, "ST-204", "문걸이 수납 바구니", 3900, 8),
-        )
+        for supplier, sku, name, cost, safety in PRODUCT_SPECS
     ]
     db.add_all(products)
     db.flush()
@@ -170,10 +193,22 @@ def create_demo(db: Session, today: date, passwords: Mapping[str, str] | None = 
     return company
 
 
+def find_admin(db: Session, email: str) -> User | None:
+    """이메일의 활성 ADMIN 한 명을 찾는다. 이메일은 전체 회사에서 유일하다."""
+    return db.scalar(select(User).where(
+        func.lower(User.email) == email.strip().lower(), User.role == "ADMIN", User.is_active.is_(True),
+    ))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="시연 전용 생활용품 데이터 생성")
     parser.add_argument("--with-accounts", action="store_true", help="관리자·담당자 로그인 계정도 생성")
+    parser.add_argument("--into-admin-email", metavar="이메일",
+                        help="새 회사 대신 이 활성 관리자의 기존 회사에 시연 데이터를 추가(--with-accounts와 함께 쓸 수 없음)")
+    parser.add_argument("--yes", action="store_true", help="추가 전 확인 질문을 건너뜀")
     args = parser.parse_args()
+    if args.into_admin_email and args.with_accounts:
+        raise SystemExit("--into-admin-email은 새 계정을 만들지 않으므로 --with-accounts와 함께 쓸 수 없습니다.")
 
     try:
         url = make_url(settings.database_url)
@@ -193,6 +228,32 @@ def main() -> None:
             passwords[role] = password
 
     engine = create_engine(url, isolation_level="READ COMMITTED")
+    if args.into_admin_email:
+        # 대상 확인은 짧은 세션으로 끝내고, 질문 중에는 DB 트랜잭션을 열어 두지 않는다.
+        with Session(engine) as db:
+            admin = find_admin(db, args.into_admin_email)
+            target = db.get(Company, admin.company_id).name if admin else None
+        if target is None:
+            raise SystemExit("해당 이메일의 활성 관리자(ADMIN)가 없어 아무것도 쓰지 않고 중단합니다.")
+        print(f"대상 회사 '{target}'에 공급업체 {len(SUPPLIER_SPECS)}곳, 품목 {len(PRODUCT_SPECS)}개와 "
+              "입출고 이력·발주서를 추가합니다(기존 데이터는 그대로 둡니다).\n"
+              "주의: 입출고·변경·메일 이력은 수정·삭제할 수 없어 되돌릴 수 없고, 실제 발송하지 않은 메일 발송 기록도 남습니다.")
+        if not args.yes and input("계속하려면 y를 입력하세요: ").strip().lower() != "y":
+            raise SystemExit("취소했습니다. 아무것도 쓰지 않았습니다.")
+        try:
+            with Session(engine) as db, db.begin():
+                admin = find_admin(db, args.into_admin_email)  # 질문 사이에 바뀌었을 수 있어 다시 찾는다.
+                if admin is None:
+                    raise SystemExit("관리자 상태가 바뀌어 아무것도 쓰지 않고 중단합니다.")
+                if create_demo(db, seoul_today(), into_user=admin) is None:
+                    raise SystemExit("이 회사에 시연 공급업체 또는 시연 SKU가 이미 있어 아무것도 쓰지 않고 중단합니다.")
+        except IntegrityError as error:
+            # 접속 정보는 담기지 않는 제약 이름만 알려 준다(예: 발주번호 중복 uq_purchase_orders_company_po_number).
+            constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None) or "알 수 없음"
+            raise SystemExit(f"기존 데이터와 겹쳐 DB 제약에 걸렸습니다(제약: {constraint}). 모두 되돌렸고 아무것도 쓰지 않았습니다.") from None
+        print(f"'{target}'에 시연 데이터를 추가했습니다 (DB: {url.database}).")
+        return
+
     with Session(engine) as db, db.begin():
         if create_demo(db, seoul_today(), passwords) is None:
             raise SystemExit("시연 회사가 이미 있습니다. 기존 데이터를 그대로 두고 중단합니다.")
