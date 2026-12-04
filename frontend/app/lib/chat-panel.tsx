@@ -6,7 +6,7 @@ import { KeyboardEvent, useEffect, useLayoutEffect, useReducer, useRef, useState
 
 import { ApiError, api } from "./api"; // 공통 API 호출 함수
 import { GuideItem, MAX_QUESTION, MAX_TURNS, askText, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
-import { ORDER_INTRO, createOrderRunner, proposeOrder } from "./chat-order"; // 발주 초안 제안·확정·취소 순수 함수 (#314)
+import { ORDER_INTRO, createOrderRunner, proposeOrder, recoverOrderQuestion } from "./chat-order"; // 발주 초안 제안·확정·취소·질문 복원
 import { OrderCard } from "./chat-order-card"; // 발주 초안 확인 카드
 import { ToolBody } from "./chat-tool-card"; // 도구 결과 카드·되묻기 칩
 import { Chip, SendSource, chipErrorText, createAsker, selectPick } from "./chat-tools"; // 도구 경로 순수 함수
@@ -39,13 +39,14 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   const refocus = useRef(false); // 입력창이 사라질 때 포커스가 패널 안에 있었는지
   const toc = useRef<HTMLDetailsElement>(null); // 목차 ("목차 보기" 버튼이 여기로 옮긴다)
   const toolsOff = useRef(false); // 도구 경로가 꺼져 있다고(503 CHAT_DISABLED) 한 번 알게 되면 이후 질문은 바로 /chat/guide (패널을 새로 열 때까지)
-  const [orderMode, setOrderMode] = useState(false); // [발주 초안 만들기] 모드: 켜져 있는 동안 입력창 글은 /chat/orders 로 간다 (제안 카드가 뜨거나 끝내기·새 대화에서 꺼진다)
+  const [orderModeSince, setOrderModeSince] = useState<number | null>(null); // 모드를 켠 시점의 질문 번호. 이전 모드의 복원 버튼은 다시 띄우지 않는다.
+  const orderMode = orderModeSince !== null; // 켜져 있는 동안 입력창 글은 /chat/orders로 간다.
   const orderRunner = useRef<ReturnType<typeof createOrderRunner>>(null); // 처음 쓸 때 한 번만 만든다
   orderRunner.current ??= createOrderRunner(api); // 카드의 확정·취소 (같은 카드 연타는 1번)
   const feedbackBusy = useRef(new Set<number>()); // 피드백을 보내는 중인 답 칸 (같은 순간 두 번 눌러도 1번만)
 
   const history = buildHistory(turns);
-  const doneCount = turns.filter((t) => t.reply !== null && !t.order).length; // 답이 온 질문 수
+  const doneCount = turns.filter((t) => t.reply !== null && !t.order && !t.canRetryAsQuestion).length; // 마지막 입력칸에서도 같은 글을 다시 물어볼 수 있게 한다
   const verdict = checkSend(text, doneCount); // 보낼 수 있는지
   const full = doneCount >= MAX_TURNS && !noInput; // 10개 차면 입력 대신 새 대화 안내
 
@@ -125,17 +126,17 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
       const o = await proposeOrder(api, question, signal); // 오류는 안에서 문장으로 바뀌어 온다 (던지지 않는다)
       if (signal.aborted) return;
       if (o.kind === "FAIL") {
-        if (o.end) setOrderMode(false);
+        if (o.end) setOrderModeSince(null);
         dispatch({ type: "SEND_FAIL", key, error: o.text }); // 질문은 목록에서 빼고 입력창 글은 남긴다
         return;
       }
       refocus.current = panel.current?.contains(document.activeElement) ?? false;
       if (o.kind === "CARD") {
         dispatch({ type: "SEND_OK", key, reply: { kind: "DATA_QUESTION", answer: "", sources: [] }, order: { card: o.card, phase: "ready" } });
-        setOrderMode(false);
+        setOrderModeSince(null);
       } else {
-        dispatch({ type: "SEND_OK", key, reply: { kind: "DATA_QUESTION", answer: o.text, sources: [] } });
-        if (o.end) setOrderMode(false);
+        dispatch({ type: "SEND_OK", key, reply: { kind: "DATA_QUESTION", answer: o.text, sources: [] }, canRetryAsQuestion: o.canRetryAsQuestion });
+        if (o.end) setOrderModeSince(null);
       }
       setText("");
     });
@@ -151,8 +152,15 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
   }
 
   function startOrder() {
-    setOrderMode(true);
+    setOrderModeSince(seq.current);
     requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function endOrder(question?: string) {
+    const next = recoverOrderQuestion(question ?? text);
+    setOrderModeSince(next.orderModeSince);
+    setText(next.text);
+    input.current?.focus();
   }
 
   // 답 하나에 "도움이 됐어요(true) / 아니에요(false)". 질문 전송 잠금과 따로 움직이고, 패널 오류 줄·입력 숨김·입력 글은 건드리지 않는다
@@ -188,7 +196,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
     requests.current?.abort();
     const controller = new AbortController();
     requests.current = controller;
-    setOrderMode(false);
+    setOrderModeSince(null);
     dispatch({ type: "NEW_CHAT" }); // 목록·이전 대화·오류 줄을 비운다 (입력 중인 글과 입력 숨김은 남긴다)
     setTocOpen(true);
     requestAnimationFrame(() => {
@@ -242,6 +250,12 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
               {t.reply && (
                 <div className="chat-a">
                   {!t.order && t.tool?.kind !== "TOOL" && <p className="chat-text">{t.reply.answer}</p>}{/* 조회 결과는 message 가 카드 제목과 같아 카드만 그린다 */}
+                  {t.canRetryAsQuestion && orderModeSince !== null && t.key > orderModeSince && !noInput && !full && t.key === turns.at(-1)?.key && (
+                    <div className="chat-order-retry">
+                      <p>발주와 관련 없는 질문이면 발주 모드를 끝내고 질문해 주세요.</p>
+                      <button type="button" disabled={lock.busy} onClick={() => endOrder(t.question)}>끝내고 질문하기</button>
+                    </div>
+                  )}
                   {t.order && <OrderCard entry={t.order} onAct={(a) => void actOrder(t.key, a)} onAgain={startOrder} onNavigate={onNavigate} />}
                   {t.tool && (
                     <ToolBody tool={t.tool}
@@ -287,15 +301,19 @@ export function ChatPanel({ items, open, onClose, onNavigate, closeRef }: {
         ) : !noInput && (
           <>
           {orderMode ? (
-            <div className="chat-order-intro" role="status">
+            <div className="chat-order-intro">
+              <div className="chat-order-mode">
+                <strong id="chat-order-mode-status" role="status">발주 초안 만드는 중</strong>
+                <button type="button" onClick={() => endOrder()}>발주 초안 끝내기</button>
+              </div>
               <p>{ORDER_INTRO}</p>
-              <button type="button" onClick={() => setOrderMode(false)}>발주 초안 끝내기</button>
             </div>
           ) : (
             <button type="button" className="chat-order-start" disabled={lock.busy} onClick={startOrder}>발주 초안 만들기</button>
           )}
           <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <textarea ref={input} rows={2} maxLength={MAX_QUESTION} value={text} readOnly={lock.busy} aria-label="질문"
+              aria-describedby={orderMode ? "chat-order-mode-status" : undefined}
               placeholder={orderMode ? "예: 부족한 재고 전부 (Enter 전송)" : "사용법을 물어보세요 (Enter 전송, Shift+Enter 줄바꿈)"}
               onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown} />
             <div className="chat-send-row">
