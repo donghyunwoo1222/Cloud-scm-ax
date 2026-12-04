@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { proposeOrder, recoverOrderQuestion, shouldOfferOrderRetry, type ProposalReply } from "./chat-order.ts";
+import { proposeOrder, shouldOfferOrderRetry, type ProposalReply } from "./chat-order.ts";
 import { createAsker, type ChatApi } from "./chat-tools.ts";
 import { buildHistory, chatReducer, initialChat } from "./chat.ts";
 
@@ -17,7 +17,7 @@ const normalProposal: ProposalReply = {
   lines: [{ n: 1, product: "볼펜", quantity: "3박스" }],
 };
 
-test("입력을 못 알아들은 발주 제안만 질문 복원 안내와 버튼을 켠다", async () => {
+test("입력을 못 알아들은 발주 제안만 모드 변경 안내를 켠다", async () => {
   const cases = [
     [misunderstood, true],
     [allExcluded, false],
@@ -33,7 +33,7 @@ test("입력을 못 알아들은 발주 제안만 질문 복원 안내와 버튼
   }
 });
 
-test("끝내고 질문하기는 입력만 복원하고, 다시 전송할 때 조회 경로를 사용한다", async () => {
+test("못 알아들은 발주 질문은 모드 변경 후 조회 이력에 섞이지 않는다", async () => {
   const question = "재고 얼마야?";
   const calls: string[] = [];
   const api: ChatApi = async <T>(path: string) => {
@@ -47,13 +47,11 @@ test("끝내고 질문하기는 입력만 복원하고, 다시 전송할 때 조
     type: "SEND_OK", key: 1, reply: { kind: "DATA_QUESTION", answer: result.text, sources: [] },
     canRetryAsQuestion: result.canRetryAsQuestion,
   });
-  const restored = recoverOrderQuestion(answered.turns[0].question);
-  assert.deepEqual(restored, { orderModeSince: null, text: question });
   assert.deepEqual(calls, ["/chat/orders"]);
 
   const history = buildHistory(answered.turns);
-  assert.deepEqual(history, []); // 복원한 질문을 조회 요청에 이전 대화로 한 번 더 실을 필요가 없다.
+  assert.deepEqual(history, []); // 발주 요청을 조회 질문의 이전 대화로 보내지 않는다.
   const ask = createAsker(api, { tools: "/chat/tools", guide: "/chat/guide" });
-  await ask(restored.text, history, "input", false, new AbortController().signal);
+  await ask(question, history, "input", false, new AbortController().signal);
   assert.deepEqual(calls, ["/chat/orders", "/chat/tools"]);
 });

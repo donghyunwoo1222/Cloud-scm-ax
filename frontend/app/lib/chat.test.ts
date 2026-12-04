@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { buildHistory, canGiveFeedback, chatReducer, checkSend, feedbackErrorText, errorText, hidesInput, itemsForPath, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref, type ChatState, type GuideItem, type Turn } from "./chat.ts";
+import { buildHistory, canGiveFeedback, chatReducer, checkSend, feedbackErrorText, errorText, hidesInput, panelNotice, shouldCloseOnKey, shouldSendOnEnter, showsFeedback, sourceHref, type ChatState, type Turn } from "./chat.ts";
 
 const ans = (ids: string[]) => ({ kind: "ANSWER" as const, answer: "답 글", sources: ids.map((id) => ({ id, title: id, path: null })) });
 const turn = (key: number, reply: Turn["reply"]): Turn => ({ key, question: `질문${key}`, reply });
@@ -90,14 +90,6 @@ test("sourceHref: // · http · 역슬래시로 시작하는 주소는 링크가
   for (const bad of ["//evil.com", "http://evil.com", "https://evil.com/x", "/\\evil.com", "/\t/evil.com", "/ x", "/a\\b", "/a\nb", "javascript:alert(1)", "dashboard", ""]) {
     assert.equal(sourceHref(bad), null, bad);
   }
-});
-
-test("itemsForPath: 현재 화면과 맞는 항목을 최대 3개, 하위 경로도 맞고 path 없는 항목은 뺀다", () => {
-  const it = (id: string, path: string | null): GuideItem => ({ id, title: id, path, target: "관리자", status: "사용 가능" });
-  const items = [it("A", "/purchase-orders"), it("B", "/purchase-orders"), it("C", null), it("D", "/purchase-orders"), it("E", "/purchase-orders"), it("F", "/products")];
-  assert.deepEqual(itemsForPath(items, "/purchase-orders/3").map((i) => i.id), ["A", "B", "D"]);
-  assert.deepEqual(itemsForPath(items, "/products").map((i) => i.id), ["F"]);
-  assert.deepEqual(itemsForPath(items, "/purchase-orders-x"), []);
 });
 
 test("shouldSendOnEnter: Enter 만 전송, Shift+Enter 와 한글 조합 중 Enter 는 전송 안 함", () => {
