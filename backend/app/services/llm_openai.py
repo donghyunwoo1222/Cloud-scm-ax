@@ -20,9 +20,11 @@ URL = "https://api.openai.com/v1/chat/completions"  # OpenAI API 주소 (HTTPS �
 class OpenAIError(Exception):
     """다시 시도해도 같은 오류. status·cause·finish 는 로그용이며 llm.ask 가 허용 목록으로 걸러 남긴다."""
 
-    def __init__(self, message: str = "", *, status: int | None = None, cause: str | None = None, finish=None):
+    def __init__(self, message: str = "", *, status: int | None = None, cause: str | None = None, finish=None,
+                 stage: str | None = None, origin: str | None = None):
         super().__init__(message)
         self.status, self.cause, self.finish = status, cause, finish
+        self.stage, self.origin = stage, origin  # 실패 단계·원래 예외 클래스 이름(진단 로그용. 문장은 남기지 않는다)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -67,6 +69,8 @@ class OpenAIClient:
             if isinstance(exc.reason, TimeoutError):
                 raise TimeoutError("timeout") from None
             raise LLMRetryable("connection", cause="connection") from None
+        except ValueError as exc:  # 헤더 값에 줄바꿈 등이 있으면 http.client 가 연결 전에 거부한다(UnicodeEncodeError 포함). 문장에 키가 섞일 수 있어 이름만 쓴다
+            raise OpenAIError("request rejected", cause="bad_request", stage="send", origin=type(exc).__name__) from None
         except OSError:
             raise LLMRetryable("connection", cause="connection") from None
         if len(raw) > limit:
@@ -83,7 +87,7 @@ class OpenAIClient:
             tokens_in = int(usage.get("prompt_tokens", 0))
             tokens_out = int(usage.get("completion_tokens", 0))  # 추론(reasoning) 토큰 포함 합계(completion_tokens_details 는 그 내역일 뿐이라 더하지 않는다)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            raise OpenAIError("unexpected response", cause="bad_shape", finish=finish) from None
+            raise OpenAIError("unexpected response", cause="bad_shape", finish=finish, stage="parse_response") from None
         cost = (tokens_in * settings.openai_price_input_usd_per_mtok
                 + tokens_out * settings.openai_price_output_usd_per_mtok) / 1_000_000  # 예) 입력 2,000·단가 0.25 → $0.0005
         return LLMReply(text=text, cost_usd=cost, finish_reason=finish, tokens_in=tokens_in)

@@ -27,9 +27,11 @@ class GeminiError(Exception):
     status·cause·finish 는 로그용(#231)이며 모두 기본값이 있다. llm.ask 가 허용 목록으로 걸러서 남긴다.
     """
 
-    def __init__(self, message: str = "", *, status: int | None = None, cause: str | None = None, finish=None):
+    def __init__(self, message: str = "", *, status: int | None = None, cause: str | None = None, finish=None,
+                 stage: str | None = None, origin: str | None = None):
         super().__init__(message)
         self.status, self.cause, self.finish = status, cause, finish
+        self.stage, self.origin = stage, origin  # 실패 단계·원래 예외 클래스 이름(진단 로그용. 문장은 남기지 않는다)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -75,6 +77,8 @@ class GeminiClient:
             if isinstance(exc.reason, TimeoutError):
                 raise TimeoutError("timeout") from None
             raise LLMRetryable("connection", cause="connection") from None
+        except ValueError as exc:  # 헤더 값에 줄바꿈 등이 있으면 http.client 가 연결 전에 거부한다(UnicodeEncodeError 포함). 문장에 키가 섞일 수 있어 이름만 쓴다
+            raise GeminiError("request rejected", cause="bad_request", stage="send", origin=type(exc).__name__) from None
         except OSError:  # 연결이 중간에 끊김 등
             raise LLMRetryable("connection", cause="connection") from None
         if len(raw) > limit:
@@ -89,7 +93,7 @@ class GeminiClient:
             # 생각(thinking) 토큰도 출력 요금으로 센다고 보고 더한다 (shortcut: 유료 전환 때 요금표로 확인)
             tokens_out = int(usage.get("candidatesTokenCount", 0)) + int(usage.get("thoughtsTokenCount", 0))
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
-            raise GeminiError("unexpected response", cause="bad_shape", finish=finish) from None  # 후보가 없음(차단 등)·모양이 다름
+            raise GeminiError("unexpected response", cause="bad_shape", finish=finish, stage="parse_response") from None  # 후보가 없음(차단 등)·모양이 다름
         cost = (tokens_in * settings.llm_price_input_usd_per_mtok
                 + tokens_out * settings.llm_price_output_usd_per_mtok) / 1_000_000  # 예) 입력 1,000·단가 0.1 → $0.0001
         return LLMReply(text=text, cost_usd=cost, finish_reason=finish, tokens_in=tokens_in)
