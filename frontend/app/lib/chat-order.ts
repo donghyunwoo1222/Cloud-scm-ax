@@ -16,6 +16,16 @@ export type ProposalReply = {
   excluded?: { n: number; label: string | null; reason_code: string }[];
   truncated?: { total: number; shown: number } | null;
 };
+
+export function shouldOfferOrderRetry(reply: ProposalReply): boolean {
+  // 전부 제외된 경우에도 NO_LINES를 쓰므로 웹 응답의 첫 문장과 제외 목록을 함께 확인한다.
+  return reply?.outcome === "NO_LINES" && reply.excluded?.length === 0
+    && typeof reply.message === "string" && reply.message.startsWith("어떤 품목을 몇 개 발주할지 알아듣지 못했어요.");
+}
+
+export function recoverOrderQuestion(question: string): { orderModeSince: null; text: string } {
+  return { orderModeSince: null, text: question }; // 질문은 입력창에만 되돌리고 전송은 사용자가 한다.
+}
 // POST /chat/orders/confirm 응답
 export type ConfirmReply = { outcome: string; message: string; purchase_orders?: { id: number; po_number: string; path: string }[] };
 // POST /chat/orders/cancel 응답
@@ -115,7 +125,7 @@ const LLM_TEXT: Record<string, string> = {
 // 제안 한 번의 결과: 카드가 생기거나(CARD), 안내 글(TEXT, end=true 면 진입 모드를 끝냄), 요청 실패(FAIL, 질문을 목록에서 빼고 오류 줄)
 export type ProposeOutcome =
   | { kind: "CARD"; card: ProposalCard }
-  | { kind: "TEXT"; text: string; end: boolean }
+  | { kind: "TEXT"; text: string; end: boolean; canRetryAsQuestion?: true }
   | { kind: "FAIL"; text: string; end: boolean };
 
 export async function proposeOrder(api: ChatApi, question: string, signal?: AbortSignal): Promise<ProposeOutcome> {
@@ -130,7 +140,7 @@ export async function proposeOrder(api: ChatApi, question: string, signal?: Abor
   if (card) return { kind: "CARD", card };
   const end = ["LLM_DISABLED", "NOT_LINKED", "LLM_DAILY_LIMIT", "LLM_BUDGET"].includes(r?.outcome); // 다시 써 봐야 소용없는 경우
   const text = LLM_TEXT[r?.outcome] ?? (typeof r?.message === "string" && r.message !== "" ? r.message : "발주 초안을 제안하지 못했어요. 다시 보내 주세요.");
-  return { kind: "TEXT", text, end };
+  return { kind: "TEXT", text, end, ...(shouldOfferOrderRetry(r) && { canRetryAsQuestion: true }) };
 }
 
 const AGAIN = "다시 제안받으려면 아래 버튼을 눌러 주세요.";

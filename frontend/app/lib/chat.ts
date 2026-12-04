@@ -17,7 +17,7 @@ export type Answer = { kind: "ANSWER" | "NOT_FOUND" | "DATA_QUESTION"; answer: s
 // 답 하나의 피드백 상태: 보내는 중 / 기록됨 / 실패(그 칸에만 보일 문장). 없으면 아직 안 누름
 export type Feedback = { state: "sending" | "done" | "interrupted" } | { state: "error"; message: string };
 // 화면 목록의 대화 한 칸. reply 가 null 이면 아직 답을 기다리는 중("보내는 중…")
-export type Turn = { key: number; question: string; reply: Answer | null; tool?: ToolReply; order?: OrderEntry; feedback?: Feedback; fromChip?: true };
+export type Turn = { key: number; question: string; reply: Answer | null; tool?: ToolReply; order?: OrderEntry; feedback?: Feedback; fromChip?: true; canRetryAsQuestion?: true };
 // 서버에 보내는 이전 대화 한 칸: 질문과 출처 ID 만 (답 글은 절대 보내지 않는다)
 export type HistoryTurn = { question: string; sources: string[] };
 
@@ -25,7 +25,7 @@ export type HistoryTurn = { question: string; sources: string[] };
 // 예) [성공 A(출처 G-PO), 대기 B] → [{question:"A", sources:["G-PO"]}]
 export function buildHistory(turns: Turn[]): HistoryTurn[] {
   return turns
-    .filter((t) => t.reply !== null && !t.order && !t.fromChip) // 발주 카드와 구서버 후보 이름은 이력으로 다시 보내지 않는다
+    .filter((t) => t.reply !== null && !t.order && !t.fromChip && !t.canRetryAsQuestion) // 발주 카드·조회로 다시 물을 수 있는 발주 요청·구서버 후보 이름은 이력에서 뺀다
     .map((t) => ({ question: t.question, sources: (t.reply?.sources ?? []).map((s) => s.id) })) // 답 글은 버린다
     .slice(-MAX_TURNS); // 안전장치: 화면이 10개에서 입력을 막으므로 보통은 잘리지 않는다
 }
@@ -145,7 +145,7 @@ export const initialChat: ChatState = { turns: [], error: "", noInput: false };
 
 export type ChatAction =
   | { type: "SEND_START"; key: number; question: string; fromChip?: true } // 질문을 "보내는 중…"으로 붙이고 오류 줄을 비운다
-  | { type: "SEND_OK"; key: number; reply: Answer; tool?: ToolReply; order?: OrderEntry } // 그 질문에 답을 붙인다 (도구 답이면 tool 도)
+  | { type: "SEND_OK"; key: number; reply: Answer; tool?: ToolReply; order?: OrderEntry; canRetryAsQuestion?: true } // 그 질문에 답을 붙인다 (도구 답이면 tool 도)
   | { type: "SEND_FAIL"; key: number; error: string } // 그 질문을 빼고 오류 줄을 쓴다
   | { type: "DISABLED"; key: number; error: string } // SEND_FAIL + 입력창 숨김 (스위치·LLM 꺼짐)
   | { type: "ORDER_SET"; key: number; order: OrderEntry } // 그 칸의 확인 카드 단계·결과만 바꾼다 (새 대화로 칸이 사라졌으면 무시)
@@ -167,7 +167,7 @@ export function chatReducer(s: ChatState, a: ChatAction): ChatState {
     case "SEND_START":
       return { ...s, error: "", turns: [...s.turns, { key: a.key, question: a.question, reply: null, ...(a.fromChip && { fromChip: true }) }] };
     case "SEND_OK":
-      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply, tool: a.tool, order: a.order } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙지 않는다
+      return { ...s, turns: s.turns.map((t) => (t.key === a.key ? { ...t, reply: a.reply, tool: a.tool, order: a.order, ...(a.canRetryAsQuestion && { canRetryAsQuestion: true }) } : t)) }; // 새 대화로 사라진 칸이면 아무것도 붙이지 않는다
     case "SEND_FAIL":
       return { ...s, error: a.error, turns: s.turns.filter((t) => t.key !== a.key) };
     case "DISABLED":
