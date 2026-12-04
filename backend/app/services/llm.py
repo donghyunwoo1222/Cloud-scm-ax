@@ -72,7 +72,7 @@ def _safe_origin(value) -> str:
 
 def key_shape(key: str) -> str:
     """키의 "모양"만 한 줄로(값·일부는 절대 담지 않는다): 길이, 공백·줄바꿈, 비ASCII, 따옴표, sk- 시작 여부."""
-    yes = lambda flag: "yes" if flag else "no"  # noqa: E731
+    yes = lambda flag: "yes" if flag else "no"
     return (f"len={len(key)} whitespace={yes(any(c.isspace() or not c.isprintable() for c in key))} "
             f"non_ascii={yes(not key.isascii())} quotes={yes(any(c in key for c in chr(34) + chr(39)))} "
             f"starts_sk={yes(key.startswith('sk-'))}")
