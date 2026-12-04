@@ -793,6 +793,11 @@ details.reason > p {
   }
 }
 
+/* 최대 폭을 넘는 여유만 사이드바 오른쪽 본문의 양쪽에 나눈다. */
+.app-main {
+  margin-inline: auto;
+}
+
 /* 압축 행(#136): 표 대신 모바일에서 보이는 2줄 요약 목록. 데스크톱에서는 숨기고 표를 쓴다 */
 .compact-list,
 .compact-block {

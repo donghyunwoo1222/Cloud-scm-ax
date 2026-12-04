@@ -251,7 +251,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           </div>
           )}
           {/* 유예 중 관리자 안내: 로그인한 뒤 닫을 때까지 모든 화면 위에 보인다 */}
-          <main hidden={!me} style={S.main}>{!me?.must_change_password && children}</main>
+          <main hidden={!me} style={S.main} className="app-main">{!me?.must_change_password && children}</main>
           {/* 각 화면 내용. 로그인 확인 전에도 그려 두되(Next.js 가 화면 구조를 미리 검사할 수 있게) 확인 전까지는 숨긴다.
               데이터는 화면이 아니라 서버가 지킨다: 로그인 안 한 상태의 API 호출은 401 → 로그인 화면 */}
         </div>
