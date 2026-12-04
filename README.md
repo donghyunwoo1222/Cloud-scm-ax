@@ -32,7 +32,7 @@
 ## 서비스 URL / 시연 영상
 
 - 백엔드(API): https://cloud-scm-ax-api.onrender.com
-- 프런트(Vercel) 주소: 배포 후 기입
+- 서비스(프런트, Vercel): https://cloud-scm-ax.vercel.app
 - 사용자 테스트: 하지 않았습니다(향후 계획).
 - 시연 영상: 아직 없습니다.
 
