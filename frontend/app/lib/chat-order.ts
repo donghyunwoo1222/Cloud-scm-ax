@@ -5,8 +5,6 @@
 import { errorText, sourceHref } from "./chat.ts"; // 개인정보·분당 한도·하루 한도 문장과 사이트 안 경로 검사는 기존 챗봇과 같은 것을 쓴다
 import { CHAT_TIMEOUT_MS, type ChatApi } from "./chat-tools.ts";
 
-export const ORDER_INTRO = "어떤 품목을 얼마나 발주할까요? (예: 부족한 재고 전부)"; // [발주 초안 만들기]를 누르면 보이는 안내
-
 type ErrorLike = { status: number; code: string; details?: unknown }; // ApiError 와 같은 칸
 
 // POST /chat/orders 응답
@@ -23,9 +21,6 @@ export function shouldOfferOrderRetry(reply: ProposalReply): boolean {
     && typeof reply.message === "string" && reply.message.startsWith("어떤 품목을 몇 개 발주할지 알아듣지 못했어요.");
 }
 
-export function recoverOrderQuestion(question: string): { orderModeSince: null; text: string } {
-  return { orderModeSince: null, text: question }; // 질문은 입력창에만 되돌리고 전송은 사용자가 한다.
-}
 // POST /chat/orders/confirm 응답
 export type ConfirmReply = { outcome: string; message: string; purchase_orders?: { id: number; po_number: string; path: string }[] };
 // POST /chat/orders/cancel 응답

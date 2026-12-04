@@ -53,17 +53,6 @@ export function sourceHref(path: string | null): string | null {
   return path;
 }
 
-// 목차 항목의 "물어보기" 질문 글. 예) "발주서 승인" → "발주서 승인 방법을 알려 주세요"
-export const askText = (title: string) => `${title} 방법을 알려 주세요`;
-
-// 이 화면 안내: 현재 화면 경로와 맞는 목차 항목을 최대 3개 (같은 경로가 여럿이면 앞에서부터 3개)
-// 예) pathname "/purchase-orders/3" 는 path "/purchase-orders" 항목과 맞는다 (사이드 메뉴의 현재 화면 표시와 같은 규칙)
-export function itemsForPath(items: GuideItem[], pathname: string): GuideItem[] {
-  return items
-    .filter((i) => i.path !== null && (pathname === i.path || pathname.startsWith(`${i.path}/`)))
-    .slice(0, 3);
-}
-
 // 개인정보 종류 이름. 서버가 details 로 주는 값: email / phone / rrn (backend chat_guide._PII)
 const PII_NAME: [string, string][] = [["phone", "전화번호"], ["email", "이메일 주소"], ["rrn", "주민등록번호"]];
 
