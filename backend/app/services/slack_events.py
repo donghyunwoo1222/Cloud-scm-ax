@@ -11,6 +11,7 @@ PR 5b: 연결된 사용자의 글은 chat_order.propose 로 보내 요약 + [확
   - 버튼 value 에는 chat_order 가 준 토큰만 넣는다(슬랙 한도 2,000자, 품목 20줄도 그 안).
   - 누른 사람도 slack_links 행으로만 알아낸다(슬랙이 보낸 user.id·team.id 로 행을 찾고, 회사·사용자는 그 행의 값).
   - 두 번 클릭 방어는 서버의 nonce(chat_order)가 본 방어선이고, 버튼을 결과 문구로 바꾸는 chat.update 는 보조다. update 가 실패해도 결과는 그대로다.
+승인(#314): 승인 대기 알림의 [승인] 버튼은 _handle_approve → slack_approve.approve(웹과 같은 change_status)로 간다. 버튼 value 는 발주번호뿐.
 조회: 발주 모양이 없는 질문(예: '부족한 재고 알려줘')은 slack_lookup 이 웹 챗봇의 조회 도구로 답한다(같은 권한·같은 한도).
 """
 
@@ -37,6 +38,7 @@ from app.models import SlackLink  # 슬랙 연결 표
 from app.services import (  # 중복 막기, 메시지 보내기, 연결 코드, 채팅 발주, 조회 질문
     chat_order,
     idempotency,
+    slack_approve,
     slack_client,
     slack_link,
     slack_lookup,
@@ -64,7 +66,9 @@ HELP = (  # "도움말": 서버가 직접 답한다(LLM 없음). 실제로 동�
     "• 박스 품목은 `3박스`처럼 박스로 보내 주세요. `3개`라고 쓰면 낱개 3개로 알아들어요. 요약에는 `3 박스(300개)`처럼 보여 드려요\n"
     "보내면 요약과 [확인][취소] 버튼이 와요. [확인]을 눌러야 초안이 만들어지고, [취소]를 누르면 아무것도 만들지 않아요.\n"
     "\n"
-    "승인·발주·입고·판매는 슬랙에서 할 수 없어요. 웹에서 해 주세요. `도움말`을 보내면 이 안내를 다시 볼 수 있어요."
+    "승인·발주·입고·판매는 슬랙에서 할 수 없어요. 웹에서 해 주세요. "
+    "다만 관리자는 '승인을 기다리는 발주' 알림의 [승인] 버튼으로 승인할 수 있어요.\n"
+    "`도움말`을 보내면 이 안내를 다시 볼 수 있어요."
 )
 CANCEL_IDLE = "취소할 요청이 없어요. 요약 메시지의 [취소]를 누르거나 그냥 두면 아무것도 만들어지지 않아요."  # "취소" 글: 서버가 직접 답한다
 RATE_LIMITED = "너무 빨리 보내셨어요. 1분쯤 기다렸다가 다시 보내 주세요. (도움말은 언제든 볼 수 있어요)"
@@ -366,6 +370,35 @@ def _result_text(reply: chat_order.Reply) -> str:
     return reply.text
 
 
+def _handle_approve(click: Click, blocks) -> None:
+    """[승인] 버튼. 누른 사람은 slack_links 행으로만 찾고(버튼 값은 발주번호뿐), 권한·회사·상태 검사는 slack_approve 가 웹과 같은 함수로 한다.
+    승인됐거나 이미 처리된 발주서는 그 버튼 줄만 결과 문구로 바꾸고, 그 밖(권한 없음·막힘)은 누른 사람에게만 알린다."""
+    try:
+        with SessionLocal() as db:
+            link = db.scalar(select(SlackLink).where(
+                SlackLink.slack_team_id == click.team_id, SlackLink.slack_user_id == click.user))  # 누른 사람 = 이 행의 사용자
+            if link is None:
+                code, text = "NOT_LINKED", chat_order.MSG_NOT_LINKED
+            else:
+                code, text = slack_approve.approve(db, link, click.token)  # click.token = 버튼 value = 발주번호
+                if code == "APPROVED":  # 회사·사용자 번호만 남긴다 (발주번호·슬랙 id 는 남기지 않는다)
+                    log.info("slack_approve outcome=APPROVED company_id=%s user_id=%s", link.company_id, link.user_id)
+    except Exception as exc:  # noqa: BLE001  approve 는 예상 못 한 오류도 rollback 한 뒤 올린다
+        _action_outcome("ERROR", type(exc).__name__)
+        _tell(click, ACTION_ERROR)
+        return
+    _action_outcome(f"APPROVE_{code}")
+    new_blocks = slack_approve.replace_button(blocks, click.token, _escape(text)) if code in ("APPROVED", "ALREADY_DONE") else None
+    if new_blocks is None:  # 권한 없음·막힘·연결 안 됨, 또는 원래 블록을 못 찾음: 메시지는 두고 누른 사람에게만
+        _tell(click, text)
+        return
+    try:
+        slack_client.get_client().update_message(click.channel, click.ts, _escape(text), new_blocks)
+    except Exception as exc:  # noqa: BLE001  바꾸기 실패해도 승인 결과는 그대로. 누른 사람에게 따로 알린다
+        _action_outcome("UPDATE_FAILED", exc.response.get("error") if isinstance(exc, SlackApiError) else type(exc).__name__)
+        _tell(click, text)
+
+
 def _handle_action(payload: dict, at: datetime) -> None:
     if not isinstance(payload, dict) or payload.get("type") != "block_actions":
         _action_outcome("IGNORED")
@@ -374,11 +407,14 @@ def _handle_action(payload: dict, at: datetime) -> None:
     if click is None:
         _action_outcome("BAD_PAYLOAD")  # 모양이 다르면 아무것도 하지 않는다
         return
-    if click.action_id not in (CONFIRM_ID, CANCEL_ID):
+    if click.action_id not in (CONFIRM_ID, CANCEL_ID, slack_approve.APPROVE_ID):
         _action_outcome("IGNORED")
         return
     if not slack_link.enabled() or click.team_id != settings.slack_team_id:  # 허용한 워크스페이스 하나만
         _action_outcome("WRONG_TEAM")
+        return
+    if click.action_id == slack_approve.APPROVE_ID:  # 승인 대기 알림의 [승인] (#314)
+        _handle_approve(click, _dict(payload.get("message")).get("blocks"))
         return
     linked = True
     try:
