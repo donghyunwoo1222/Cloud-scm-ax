@@ -1,6 +1,6 @@
 # Render Free · Supabase · Vercel 배포 안내
 
-백엔드는 Render Singapore의 Free 인스턴스 1개, 데이터베이스는 Supabase, 프런트엔드는 Vercel에 둔다. 환경 변수의 실제 비밀값은 각 서비스의 설정 화면 또는 내 PC의 현재 셸에만 넣는다. 아래 주소와 접속 형식은 예시다.
+백엔드는 Render Singapore의 Free 인스턴스 1개, 데이터베이스는 Supabase(2026-12-06 접속 주소로 확인한 지역은 뭄바이 `ap-south-1`, Render와 지역이 달라 요청마다 지연이 조금 늘 수 있다), 프런트엔드는 Vercel에 둔다. 환경 변수의 실제 비밀값은 각 서비스의 설정 화면 또는 내 PC의 현재 셸에만 넣는다. 아래 주소와 접속 형식은 예시다.
 
 ## 환경 변수
 
