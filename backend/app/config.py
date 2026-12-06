@@ -121,6 +121,7 @@ class Settings(BaseSettings):
     slack_team_id: str = ""  # SLACK_TEAM_ID: 허용할 슬랙 워크스페이스 id 하나 (예: T0123ABCD). 다른 워크스페이스는 무시
     slack_bot_token: SecretStr = SecretStr("")  # SLACK_BOT_TOKEN: xoxb- 봇 토큰 (메시지 보내기, PR 3부터 사용)
     slack_signing_secret: SecretStr = SecretStr("")  # SLACK_SIGNING_SECRET: Events API 요청 서명 검증 (PR 3부터 사용)
+    internal_notify_token: SecretStr = SecretStr("")  # INTERNAL_NOTIFY_TOKEN: 외부 예약(GitHub Actions)이 슬랙 알림 경로를 부를 때 내미는 공유 비밀. 32자 미만·빈 값이면 그 경로는 닫힘(404, #314)
     slack_app_token: SecretStr = SecretStr("")  # SLACK_APP_TOKEN: xapp- 앱 수준 토큰, 개발용 Socket Mode (PR 3부터 사용)
 
     @model_validator(mode="after")

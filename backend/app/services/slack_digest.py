@@ -93,10 +93,10 @@ def _outcome(code: str, company_id: int, user_id: int | None = None, items: int 
     log.info("slack_digest outcome=%s company_id=%s user_id=%s items=%s error=%s", code, company_id, user_id, items, error)
 
 
-def _send_one(company_id: int, user_id: int, slack_user_id: str, text: str, day: date, count: int) -> str:
-    """한 사람에게 한 통. 이 사람만의 세션·트랜잭션: 키 잡기 → 보내기 → 확정(실패면 취소). 사유 코드를 돌려준다."""
+def _send_one(company_id: int, user_id: int, slack_user_id: str, text: str, day: date, count: int, endpoint: str = ENDPOINT) -> str:
+    """한 사람에게 한 통(endpoint: 알림 종류별 키 이름, 기본은 아침 추천, #314). 이 사람만의 세션·트랜잭션: 키 잡기 → 보내기 → 확정(실패면 취소). 사유 코드를 돌려준다."""
     with SessionLocal() as db:
-        if not idempotency.claim(db, company_id, ENDPOINT, f"{day.isoformat()}:{user_id}"):  # 같은 날 이미 보냄 (동시 실행이면 앞의 확정을 기다린 뒤 False)
+        if not idempotency.claim(db, company_id, endpoint, f"{day.isoformat()}:{user_id}"):  # 같은 날 이미 보냄 (동시 실행이면 앞의 확정을 기다린 뒤 False)
             db.rollback()
             _outcome("ALREADY_SENT", company_id, user_id)
             return "ALREADY_SENT"
