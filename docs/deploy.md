@@ -56,6 +56,63 @@ DB 풀은 접속을 여러 요청이 재사용할 수 있게 보관하는 묶음
 - **가입 API는 열려 있다.** `POST /api/v1/companies`는 로그인 없이 누구나 호출해 회사와 첫 관리자를 만들 수 있다. 막는 장치는 가입 속도 제한(`SIGNUP_RATE_LIMIT_ENABLED=true`, IP별 횟수 제한) 하나뿐이므로 운영에서는 반드시 켠다. IP를 올바르게 읽으려면 `TRUSTED_PROXY_COUNT`가 맞아야 한다(8단계).
 - **관리자 인증코드 비상 스위치.** 관리자 로그인은 메일 인증코드를 요구한다. 메일 장애로 관리자가 로그인하지 못하면 Render에서 `ADMIN_OTP_ENABLED=false`로 바꿔 코드 없이 로그인하게 할 수 있다. 이는 비밀번호만으로 로그인되는 약해진 상태이므로 메일이 복구되면 즉시 `true`로 되돌린다. 꺼져 있으면 시작 때 경고 로그가 남는다.
 
+## 슬랙 연결
+
+슬랙 기능(봇에게 DM으로 발주 문장을 보내고 버튼으로 확인)은 코드에 들어 있지만 배포에서는 꺼져 있다(`SLACK_ENABLED` 기본 `false`). 켜려면 슬랙 앱을 만들고 Render 환경 변수를 채운다. 값(토큰·비밀)은 이 문서와 저장소에 적지 않고 슬랙 화면과 Render 화면에만 입력한다.
+
+용어 한 줄 설명: **봇 토큰**은 앱이 슬랙에 메시지를 보낼 때 쓰는 열쇠, **Signing Secret**은 슬랙이 보낸 요청이 진짜인지 확인하는 비밀, **scope(권한)**는 봇이 할 수 있는 일의 목록, **Request URL**은 슬랙이 이벤트를 보내 줄 우리 서버 주소다.
+
+### 1. 슬랙 앱에서 할 설정
+
+[슬랙 앱 만들기](https://api.slack.com/apps)에서 앱을 만들고 워크스페이스에 설치한다. 아래는 코드가 실제로 쓰는 것만 적은 것이다(봇은 DM 받기, 메시지 보내기, 버튼 결과로 메시지 바꾸기, 누른 사람에게만 보이는 안내를 한다).
+
+| 설정 위치 | 넣을 것 |
+| --- | --- |
+| OAuth & Permissions → Bot Token Scopes | `chat:write`(메시지 보내기·바꾸기), `im:history`(DM 글 읽기). |
+| App Home | Messages Tab을 켜고 "Allow users to send Slash commands and messages from the messages tab"를 허용한다(사용자가 봇에게 DM을 보내려면 필요). |
+| Event Subscriptions → Enable Events, Request URL | `https://<Render 백엔드 주소>/api/v1/slack/events` (예: `https://scm-api.example.invalid/api/v1/slack/events`). |
+| Event Subscriptions → Subscribe to bot events | `message.im`(봇에게 온 DM). |
+| Interactivity & Shortcuts → Interactivity, Request URL | `https://<Render 백엔드 주소>/api/v1/slack/interactions` (발주 [확인]·[취소] 버튼용). |
+
+주의:
+
+- 환경 변수를 Render에 넣고 **재배포한 뒤에** Request URL을 등록한다. 꺼져 있거나 `SLACK_SIGNING_SECRET`이 비면 이 두 경로는 404를 돌려주므로 등록 확인(Verified)이 실패한다.
+- scope를 바꾸면 슬랙이 "Reinstall to Workspace"를 요구한다. 다시 설치해야 반영된다(봇 토큰은 그대로이거나 새로 나오니 Render 값을 확인한다).
+
+### 2. Render 환경 변수 (이름만, 값은 Render 화면에서 입력)
+
+| 이름 | 슬랙 화면에서 찾는 곳 | 설명 |
+| --- | --- | --- |
+| `SLACK_ENABLED` | 해당 없음 | `true`로 켜는 전체 스위치(비상 끄기). 기본 `false`. |
+| `SLACK_TEAM_ID` | 워크스페이스 id(`T`로 시작) | 허용할 워크스페이스 하나. 비어 있으면 연결 코드를 발급하지 않고, 다른 워크스페이스의 이벤트는 무시한다. |
+| `SLACK_BOT_TOKEN` | OAuth & Permissions → Bot User OAuth Token | 봇이 메시지를 보낼 때 쓴다. |
+| `SLACK_SIGNING_SECRET` | Basic Information → App Credentials | 들어오는 요청의 서명 검증에 쓴다. 서명이 틀리면 401로 거절한다. |
+| `SLACK_APP_TOKEN` | Basic Information → App-Level Tokens | **배포에서는 넣지 않는다.** Socket Mode(개발용)에서만 쓴다. |
+
+챗봇 발주 문장 해석에는 LLM 설정(`LLM_ENABLED`, `CHAT_GUIDE_ENABLED`, `CHAT_ORDER_ENABLED` 등)도 필요하다. 이 항목들의 규칙과 비용 한도는 `CLAUDE.md`와 `backend/app/config.py`를 따르고, 슬랙 연결·도움말까지는 LLM 없이 동작한다.
+
+### 3. Socket Mode와 HTTP 이벤트
+
+- **HTTP 이벤트(배포용):** 슬랙이 우리 서버의 공개 주소로 요청을 보낸다. Render 백엔드 안에서 그대로 처리하므로 별도 프로세스가 필요 없다. **배포에서는 이 방식만 쓴다.**
+- **Socket Mode(개발용):** 공개 주소가 없는 내 PC에서 슬랙과 웹소켓(계속 열어 둔 연결)으로 이벤트를 받는다. `SLACK_APP_TOKEN`과 별도 워커(`python -m app.slack_worker`)가 필요하다. Render Free에는 워커를 띄우지 않는다.
+- 한 슬랙 앱에서 두 방식을 동시에 켜지 않는다. Socket Mode를 켜면 Request URL이 쓰이지 않는다. 배포용 앱은 Socket Mode를 꺼 둔다.
+
+### 4. 한계: Render Free와 3초 제한
+
+슬랙은 3초 안에 200 응답이 없으면 같은 이벤트를 다시 보낸다(바로·1분·5분). 코드는 응답을 먼저 보내고 처리를 뒤에서 하며 같은 이벤트는 한 번만 처리한다. 하지만 Render Free가 휴면(15분 무요청)에서 깨는 첫 요청은 최대 약 1분 걸려 슬랙이 요청을 놓친 것으로 보거나 재시도를 보낼 수 있다. 그 결과 **첫 DM은 답이 늦거나 한 번 빠질 수 있고**, 알림도 늦을 수 있다. 외부 모니터(위 7단계)로 깨워 두면 줄지만 보장하지는 않는다. 시연 직전에는 `/healthz`를 한 번 열어 깨운 뒤 시험한다.
+
+### 5. 연결 확인 순서
+
+1. Render에서 환경 변수를 넣고 재배포한 뒤, 슬랙 앱에 Request URL 두 곳을 등록하고 Verified 표시를 확인한다.
+2. 웹에서 로그인해 왼쪽 메뉴 "회사 → 슬랙 연결"(`/slack`)을 열고 "연결 코드 받기"로 6자리 코드를 받는다(10분 안에 사용). "아직 켜져 있지 않아요" 안내가 나오면 `SLACK_ENABLED`·`SLACK_TEAM_ID` 값을 확인한다.
+3. 슬랙에서 봇에게 DM으로 `연결 123456`처럼 받은 코드를 보낸다(코드는 화면의 복사 문구를 쓴다). 연결됨 답이 오고 웹 화면이 "연결됨"으로 바뀌면 성공이다.
+4. DM으로 `도움말`을 보내 안내가 오는지 본다(서버가 직접 답하며 LLM을 쓰지 않는다).
+5. LLM과 챗봇 발주를 켠 환경이라면 발주 문장을 보내 요약과 [확인]·[취소] 버튼이 오는지 본다. [확인]을 누르기 전에는 발주서가 만들어지지 않는다.
+
+### 6. 되돌리는 법
+
+Render에서 `SLACK_ENABLED=false`로 바꾸고 재배포(또는 환경 변수 저장 시 자동 재시작)한다. 두 슬랙 경로가 404가 되고 새 연결 코드도 발급되지 않는다. 이미 연결된 기록은 DB에 남으며(삭제는 사용자가 웹에서 "연결 해제"), 다시 켜면 그대로 쓸 수 있다. 토큰이 유출됐다면 슬랙 앱 화면에서 토큰을 다시 발급하고 Render 값을 바꾼다.
+
 ## 롤백
 
 - **코드:** Render 서비스의 **Deploys**에서 직전 성공 배포를 골라 Rollback한다. 프런트는 Vercel의 이전 Production 배포를 Promote한다.
