@@ -1,0 +1,47 @@
+# 슬랙 알림 예약 호출 (#314). Render Free 에는 내장 스케줄러가 없어서 GitHub Actions 가 백엔드의 내부 경로를 부른다.
+# 한 번 부르면 아침 추천 요약 + 납기 지난 발주 + 승인 대기 발주 + 공급업체 회신을 연결된 사용자에게 보낸다.
+# 같은 날 두 번 불려도 서버가 중복을 막는다(idempotency_keys).
+#
+# 필요한 GitHub Secrets (값은 여기에 적지 않는다): SLACK_NOTIFY_TOKEN, BACKEND_URL
+#   BACKEND_URL 예) https://백엔드주소.onrender.com  (끝에 / 없이)
+#   SLACK_NOTIFY_TOKEN 은 백엔드(Render) 환경변수 INTERNAL_NOTIFY_TOKEN 과 같은 값이어야 한다.
+#
+# 한계: GitHub 예약 실행은 몰리는 시간대에 5~15분(드물게 더) 늦거나 건너뛸 수 있다. 정각 보장이 필요하면 다른 예약 서비스를 쓴다.
+name: slack-notify
+
+on:
+  schedule:
+    # cron 은 UTC 기준이다. 한국(KST)은 UTC+9 라서 UTC 0시 = 한국 오전 9시.
+    # '0 0 * * 1-5' = 매주 월~금 UTC 00:00 = 한국 월~금 오전 9:00 (한국 날짜도 같은 요일이라 1-5 가 그대로 맞는다)
+    - cron: "0 0 * * 1-5"
+  workflow_dispatch: {}  # Actions 탭에서 수동 실행
+
+permissions: {}  # 저장소 권한이 필요 없다
+
+concurrency:
+  group: slack-notify  # 겹쳐 실행되지 않게
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call notify endpoint
+        env:
+          # 값은 Secrets 에서만 읽는다. 로그에는 마스킹돼 나온다.
+          BACKEND_URL: ${{ secrets.BACKEND_URL }}
+          TOKEN: ${{ secrets.SLACK_NOTIFY_TOKEN }}
+        run: |
+          if [ -z "$BACKEND_URL" ] || [ -z "$TOKEN" ]; then
+            echo "BACKEND_URL / SLACK_NOTIFY_TOKEN secret 이 비어 있습니다." >&2
+            exit 1
+          fi
+          case "$BACKEND_URL" in https://*) ;; *) echo "BACKEND_URL 은 https:// 로 시작해야 합니다 (토큰이 평문으로 나가지 않게)." >&2; exit 1;; esac
+          # Render Free 는 잠들어 있다가 첫 요청에 30~60초 걸린다: 한 번에 최대 120초 기다리고, 연결 실패·시간 초과·5xx 면 30초 간격으로 5번 더 시도한다.
+          # 401·404(토큰·설정 잘못)는 다시 시도해도 같아서 바로 실패로 끝낸다.
+          # 같은 날 다시 불려도 서버가 중복 발송을 막아 안전하다. 토큰은 -H 로만 보내고 출력하지 않는다.
+          curl --silent --show-error --fail-with-body \
+            --max-time 120 --retry 5 --retry-delay 30 --retry-connrefused \
+            -X POST "$BACKEND_URL/api/v1/internal/slack/notify" \
+            -H "Authorization: Bearer $TOKEN"
