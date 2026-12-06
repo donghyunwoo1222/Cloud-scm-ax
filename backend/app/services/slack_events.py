@@ -11,6 +11,7 @@ PR 5b: 연결된 사용자의 글은 chat_order.propose 로 보내 요약 + [확
   - 버튼 value 에는 chat_order 가 준 토큰만 넣는다(슬랙 한도 2,000자, 품목 20줄도 그 안).
   - 누른 사람도 slack_links 행으로만 알아낸다(슬랙이 보낸 user.id·team.id 로 행을 찾고, 회사·사용자는 그 행의 값).
   - 두 번 클릭 방어는 서버의 nonce(chat_order)가 본 방어선이고, 버튼을 결과 문구로 바꾸는 chat.update 는 보조다. update 가 실패해도 결과는 그대로다.
+조회: 발주 모양이 없는 질문(예: '부족한 재고 알려줘')은 slack_lookup 이 웹 챗봇의 조회 도구로 답한다(같은 권한·같은 한도).
 """
 
 import logging  # 사유 코드 한 줄
@@ -33,11 +34,12 @@ from app.clock import SEOUL  # 서울 날짜 (추천·확인 토큰의 "오늘")
 from app.config import settings  # SLACK_TEAM_ID·SLACK_SIGNING_SECRET·APP_BASE_URL
 from app.db import SessionLocal  # 뒤 작업 전용 세션 (요청 세션은 응답 뒤 이미 닫혀 있다)
 from app.models import SlackLink  # 슬랙 연결 표
-from app.services import (  # 중복 막기, 메시지 보내기, 연결 코드, 채팅 발주
+from app.services import (  # 중복 막기, 메시지 보내기, 연결 코드, 채팅 발주, 조회 질문
     chat_order,
     idempotency,
     slack_client,
     slack_link,
+    slack_lookup,
 )
 from app.services.slack_digest import _escape  # & < > 바꾸기 (아침 DM 과 같은 규칙)
 
@@ -47,24 +49,27 @@ EVENT_ENDPOINT = "slack:event"  # idempotency_keys 의 endpoint 칸 (웹 경로�
 LINK_PATTERN = re.compile(r"연결\s*(\S+)")  # "연결 123456" (코드 모양 검사는 redeem_code 가 한다)
 LINKED = "연결됐어요."
 ALREADY_LINKED = "이미 연결돼 있어요."
-NOT_LINKED = "먼저 웹에서 연결 코드를 받아 연결해 주세요."
+NOT_LINKED = "아직 연결되지 않았어요. 웹의 '슬랙 연결' 화면에서 6자리 코드를 받아 `연결 123456`처럼 보내 주세요."
 HELP = (  # "도움말": 서버가 직접 답한다(LLM 없음). 실제로 동작하는 입력만 적는다
-    "*이렇게 보내 주세요*\n"
-    "• 번호와 수량: `1번 3박스`, `2번 50개`\n"
-    "• 품목 이름: `검정 M 티셔츠 3개`\n"
-    "• 전부: 추천 목록의 모든 품목을 추천 수량으로\n"
-    "• 도움말: 이 안내 다시 보기\n"
-    "• 박스 품목은 `3박스`처럼 박스로 보내 주세요. `3개`는 낱개로 봐서 안 될 수 있어요. 요약에는 `3 박스(300개)`로 보여 드려요\n"
+    "*궁금한 것을 물어보세요 (조회)*\n"
+    "• `부족한 재고 알려줘`\n"
+    "• `납기 지난 발주서 보여줘`\n"
+    "• `이번 주 판매량 알려줘`\n"
+    "답은 앞의 5줄만 보여 드려요. 나머지와 단가·금액·연락처는 웹에서 확인해 주세요.\n"
     "\n"
-    "*보내면 이렇게 진행돼요*\n"
-    "1. 요약과 [확인][취소] 버튼이 와요\n"
-    "2. [확인]을 누르면 발주 초안이 만들어지고, [취소]를 누르면 아무것도 만들지 않아요\n"
+    "*발주 초안 만들기*\n"
+    "• 추천 목록 번호와 수량: `1번 3박스`, `2번 50개`\n"
+    "• 품목 이름과 수량: `검정 M 티셔츠 3개`\n"
+    "• `전부`: 추천 목록의 모든 품목을 추천 수량으로\n"
+    "• 박스 품목은 `3박스`처럼 박스로 보내 주세요. `3개`라고 쓰면 낱개 3개로 알아들어요. 요약에는 `3 박스(300개)`처럼 보여 드려요\n"
+    "보내면 요약과 [확인][취소] 버튼이 와요. [확인]을 눌러야 초안이 만들어지고, [취소]를 누르면 아무것도 만들지 않아요.\n"
     "\n"
-    "승인·발주·입고·판매는 슬랙에서 할 수 없어요. 웹에서 해 주세요."
+    "승인·발주·입고·판매는 슬랙에서 할 수 없어요. 웹에서 해 주세요. `도움말`을 보내면 이 안내를 다시 볼 수 있어요."
 )
 CANCEL_IDLE = "취소할 요청이 없어요. 요약 메시지의 [취소]를 누르거나 그냥 두면 아무것도 만들어지지 않아요."  # "취소" 글: 서버가 직접 답한다
-RATE_LIMITED = "요청이 너무 잦아요. 1분쯤 기다렸다가 다시 보내 주세요. (도움말은 언제든 볼 수 있어요)"
-ACTION_ERROR = "처리 중 문제가 생겼어요. 웹에서 확인해 주세요."
+RATE_LIMITED = "너무 빨리 보내셨어요. 1분쯤 기다렸다가 다시 보내 주세요. (도움말은 언제든 볼 수 있어요)"
+ACTION_ERROR = "처리하다가 문제가 생겼어요. 웹에서 결과를 확인해 주세요."
+DM_ERROR = "처리하다가 문제가 생겼어요. 잠시 뒤 다시 보내 보고, 계속 안 되면 웹에서 확인해 주세요."  # #257: 연결된 사용자에게 무응답 대신
 RATE_PER_MINUTE = 10  # 사람별 분당 해석(LLM) 요청 수. 임시값(처음 3회는 입력을 몇 번 고치면 막혀 불편해 10회로. 비용 방어선은 회사 하루 상한)
 CONFIRM_ID, CANCEL_ID = "order_confirm", "order_cancel"  # 버튼 action_id
 WEB_ORDERS_PATH = "/purchase-orders"  # 발주서 목록 화면
@@ -224,8 +229,9 @@ def _outcome(code: str, event_id: str | None) -> None:
     log.info("slack_event outcome=%s event_id=%s", code, event_id)
 
 
-def _process(db: Session, dm: Dm, at: datetime) -> tuple[str, str | None] | None:
-    """DM 한 통을 처리하고 보낼 (글, 버튼 토큰)(없으면 None)을 돌려준다. DB 확정은 여기서 끝낸다."""
+def _process(db: Session, dm: Dm, at: datetime, state: dict) -> tuple | None:
+    """DM 한 통을 처리하고 보낼 (글, 버튼 토큰)(없으면 None)을 돌려준다. DB 확정은 여기서 끝낸다.
+    state["claimed"]: event_id 키를 DB 에 확정했으면 True. 그 뒤 오류가 나면 재전송이 막히므로 handle_event 가 안내 답장을 보낸다(#257)."""
     link = db.scalar(select(SlackLink).where(
         SlackLink.slack_team_id == dm.team_id, SlackLink.slack_user_id == dm.user))  # 연결된 행만 이 칸이 차 있다
     asks_link = LINK_PATTERN.fullmatch(dm.text.strip())
@@ -234,7 +240,8 @@ def _process(db: Session, dm: Dm, at: datetime) -> tuple[str, str | None] | None
             db.rollback()
             _outcome("DUPLICATE", dm.event_id)
             return None
-        db.commit()  # 키 확정: 이 뒤로 같은 event_id 는 건너뛴다
+        db.commit()  # 키 확정: 이 뒤로 같은 event_id 는 건너뛴다 (먼저 확정해야 LLM 을 기다리는 동안 온 재전송이 두 번 처리되지 않는다)
+        state["claimed"] = True
         word = dm.text.strip()
         if asks_link:
             _outcome("ALREADY_LINKED", dm.event_id)
@@ -245,6 +252,11 @@ def _process(db: Session, dm: Dm, at: datetime) -> tuple[str, str | None] | None
         if _rate_limited(link.company_id, link.user_id, at):  # LLM 을 부르기 전에 사람별로 막는다
             log.info("slack_order action=PROPOSE outcome=RATE_LIMITED company_id=%s user_id=%s", link.company_id, link.user_id)
             return RATE_LIMITED, None
+        if slack_lookup.is_lookup(dm.text):  # 발주 모양이 없고 조회 낱말·물음표가 있으면 조회 (규칙만, LLM 으로 분류하지 않는다)
+            text = slack_lookup.answer(db, link, dm.text)  # 회사·사용자는 연결 행의 값
+            db.rollback()  # 조회는 읽기만 한다(통계는 ask_tools 가 이미 확정했다)
+            _outcome("LOOKUP", dm.event_id)
+            return text, None, True  # 세 번째 값: 답을 Block Kit 으로 보낸다
         reply = chat_order.propose(db, link.company_id, link.user_id, dm.text, at.astimezone(SEOUL).date(), at)  # 회사·사용자는 연결 행의 값
         db.rollback()  # 읽기만 했다
         _outcome("ORDER_PROPOSED" if reply.token else "ORDER_NO_PROPOSAL", dm.event_id)
@@ -272,16 +284,19 @@ def handle_event(envelope: dict, at: datetime) -> None:
     if _was_seen(dm.event_id, at):  # 연결 전에 처리한 이벤트가 연결된 뒤 재전송된 경우도 여기서 막힌다
         _outcome("DUPLICATE", dm.event_id)
         return
+    state: dict = {}  # _process 가 event_id 키를 확정했는지 알려 준다
     try:
         with SessionLocal() as db:  # 이 이벤트 전용 세션 (테스트는 SessionLocal 을 테스트 세션으로 바꿔 끼운다)
-            result = _process(db, dm, at)
+            result = _process(db, dm, at, state)
     except Exception as exc:  # noqa: BLE001  DB 오류 등. 세션은 with 가 닫으며 확정 안 된 작업을 버린다
         _forget(dm.event_id)
         log.warning("slack_event outcome=%s event_id=%s error=%s", "ERROR", dm.event_id, type(exc).__name__)
+        if state.get("claimed"):  # #257: 키가 확정돼 슬랙 재전송으로는 다시 처리되지 않는다. 무응답 대신 다시 보내 달라고 알린다
+            _send(dm, _escape(DM_ERROR))
         return
     if result:
-        text, token = result
-        blocks = _order_blocks(text, token) if token else None
+        text, token, *as_blocks = result
+        blocks = _order_blocks(text, token) if token else (_text_blocks(text) if as_blocks else None)  # 조회 답은 줄 단위 section 블록
         if token and blocks is None:  # 요약이 너무 길어 다 보여 줄 수 없다: 버튼 없이 거절(토큰은 버려지고 아무것도 만들어지지 않는다)
             _outcome("SUMMARY_TOO_LONG", dm.event_id)
             text = MSG_SPLIT
