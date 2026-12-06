@@ -305,6 +305,28 @@ def test_change_log_status_rows_email(client, world, product):
     assert status_changes(client, po) == [("DRAFT", "APPROVED"), ("APPROVED", "ORDERED")]
 
 
+def approve_reason(client, po):
+    """변경 이력에서 DRAFT → APPROVED status 행의 reason."""
+    rows = client.get(f"{URL}/{po['id']}/change-log").json()["data"]
+    return next(r["reason"] for r in rows if r["field"] == "status" and r["new_value"] == "APPROVED")
+
+
+def test_change_log_status_rows_slack_approve(client, world, product, session):
+    """슬랙 [승인](#314)도 같은 change_status: status 행 하나, reason 으로 웹 승인(비움)과 구분된다."""
+    from app.models import SlackLink  # 슬랙 연결 (저장하지 않고 회사·사용자 값만 넘긴다)
+    from app.services import slack_approve  # 슬랙 승인
+
+    web = make_po(client, world, product, "APPROVED")  # 웹 승인
+    assert approve_reason(client, web) is None
+    po = make_po(client, world, product, "DRAFT")
+    link = SlackLink(company_id=world["a_company"].id, user_id=world["a_admin"].id, slack_team_id="T1", slack_user_id="U1")
+    assert slack_approve.approve(session, link, po["po_number"])[0] == "APPROVED"
+    assert status_of(client, po) == "APPROVED" and status_changes(client, po) == [("DRAFT", "APPROVED")]
+    assert approve_reason(client, po) == slack_approve.VIA_SLACK
+    assert slack_approve.approve(session, link, po["po_number"])[0] == "ALREADY_DONE"  # 두 번째는 상태가 바뀌어 거절
+    assert status_changes(client, po) == [("DRAFT", "APPROVED")]
+
+
 def test_change_log_status_rows_cancel(client, world, product):
     """ORDERED 취소: 마지막 status 행이 ORDERED → CANCELLED."""
     po = make_po(client, world, product, "ORDERED")

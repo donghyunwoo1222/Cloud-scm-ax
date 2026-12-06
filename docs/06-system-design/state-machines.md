@@ -45,6 +45,7 @@ stateDiagram-v2
 | 수정 `PATCH /{id}` | ○ | ✕ | ✕ | ✕ | ✕ |
 | 승인 `POST /{id}/approve` (관리자) | ○ (비활성 업체·품목이면 409 `INACTIVE_REFERENCE`) | ✕ | ✕ | ✕ | ✕ |
 | 승인 — 담당자 | 403 `FORBIDDEN_ROLE` | 403 | 403 | 403 | 403 |
+| 슬랙 [승인] 버튼 (#314, 관리자, 같은 `change_status`) | ○ (비활성이면 승인 안 하고 누른 사람에게만 안내) | "이미 처리됐어요" | "이미 처리됐어요" | "이미 처리됐어요" | "이미 처리됐어요" |
 | 주문 완료 `POST /{id}/order` | ✕ | ○ → ORDERED | ✕ | ✕ | ✕ |
 | 메일 발송 `POST /{id}/email` | ✕ | ○ → ORDERED | 409 `ALREADY_ORDERED` (resend=true 면 ○, 상태 그대로) | ✕ | ✕ |
 | 입고 `POST /{id}/receipts` | ✕ | ✕ | ○ (부분이면 ORDERED, 다 차면 RECEIVED, 넘치면 409 `OVER_RECEIPT`) | ✕ | ✕ |
@@ -68,6 +69,7 @@ stateDiagram-v2
 - **직원 회신 기록(#265 PR4)도 상태를 바꾸지 않는다.** 전화·메일로 받은 회신을 직원이 대신 넣는다(`supplier_reply.record_by_staff`, `ACTION_STATES["supplier_reply"]` = ORDERED). 검사 순서: ① 발주서 잠금(FOR UPDATE, 다른 회사 404) → ② 상태(409 `INVALID_STATUS`, details `{"status"}`) → ③ 사유(받은 경로, 앞뒤 공백을 자르고 비면 422, 최대 500자) → ④ 날짜 범위(공개 링크와 같은 `check_reply_date`). 확인 시각은 비어 있을 때만 채우고, 같은 날짜면 아무것도 안 바뀐다(이력 0행). 공개 링크와 달리 `supplier_reply_count`·5번 제한에 넣지 않는다(로그인한 직원이고 이력이 남으므로, 공급업체 화면의 남은 횟수가 줄지 않게). 이력 행위자는 직원(`changed_by`), 받은 경로는 `reason`. 그래서 변경 이력에서 "공급업체(메일 링크)"와 직원 이름으로 구분된다.
 - **독촉 메일(#269)도 상태를 바꾸지 않는다.** `set_status` 를 부르지 않고 `emailed_*`·변경 이력도 그대로 두며, 기록은 `po_email_log`(kind REMINDER)에만 남는다. 스위치 `PO_REMINDER_ENABLED`(기본 꺼짐)가 꺼져 있으면 어느 상태든 503 `REMINDER_DISABLED`. 지연 판단은 대시보드·목록과 같은 `receipt_due_condition("OVERDUE")`(회신 납기가 있으면 회신 기준)이고, 발주서 행을 잠근 뒤 다시 본다. `allowed_actions` 의 `remind` 는 상태 + 지연(스위치 켜짐)만 보고, 횟수·간격 한도는 미리보기 `blocked` 와 발송 409 로 알린다. 상태 5 × 역할 2 검사는 `backend/tests/test_po_reminder_matrix.py`(PR1 행렬 파일은 고치지 않음).
 - 승인 시 원화 고정(#267): 승인하면 품목 원화 합계를 `krw_goods_total` 에 저장한다. 외화 발주서는 환율이 없으면 422 `VALIDATION_ERROR`(field `exchange_rate`)이고, 고정한 원화 금액을 변경 이력 `krw_goods_total` 한 행으로 남긴다(원화 발주서는 줄 합계와 같아 이력 행 없음). 새 상태·새 동작은 없고, 승인 뒤 환율 정정은 없다(취소 후 새로 작성).
+- **슬랙 [승인] 버튼(#314)은 새 동작이 아니다.** 승인 대기 알림(관리자에게만)의 버튼이 웹 승인과 같은 `purchase_orders.change_status(..., "approve", "슬랙에서 승인")` 를 부른다(`backend/app/services/slack_approve.py`). 버튼 value 는 발주번호뿐이고, 검사 순서: ① 슬랙 서명·워크스페이스 → ② `slack_links` 행(누른 슬랙 사용자) → ③ 사용자 활성·같은 회사·임시 비밀번호 변경 완료·ADMIN(웹 `AdminUser` 와 같은 조건, 아니면 "관리자만") → ④ 그 회사의 발주번호(다른 회사 번호는 "찾을 수 없어요") → ⑤ `change_status`(발주서 잠금 → DRAFT → 비활성 → 환율). 두 번 누름은 ⑤의 잠금 뒤 상태 검사로 409 `INVALID_STATUS` → "이미 처리됐어요"(승인 1번). 변경 이력은 status 행 하나이고 `reason` 이 "슬랙에서 승인"이라 웹 승인(reason 비움)과 구분된다(표·열 추가 없음). 발주(ORDERED)·입고·판매는 슬랙에서 하지 않는다. 검사: `backend/tests/test_slack_approve.py`, `test_po_transitions.test_change_log_status_rows_slack_approve`.
 - 승인 시 회사명 스냅샷(#263): 승인하면 `approved_by`·`approved_at` 과 함께 그때의 회사명을 `approved_company_name` 에 저장한다(문서 도장용, 새 상태·변경 이력 행 없음).
 
 ## 3. 표 밖 전이 2곳
@@ -149,6 +151,7 @@ stateDiagram-v2
 - [ ] `po_states.allowed_actions` 에 버튼 조건을 넣는다(상태 밖 조건이 있으면 4절 아래 설명에 적는다).
 - [ ] 화면(5절 위치)의 버튼·표시 조건을 같이 고친다.
 - [ ] 이 문서의 1~5절을 고친다.
+- [ ] 웹 밖 경로(슬랙 버튼 등)가 같은 동작을 부르면 새 승인·전이 함수를 만들지 말고 같은 service 함수를 부른다. 권한은 그 경로에서 웹 의존성과 같은 조건으로 다시 확인하고, 경로 구분은 status 행의 `reason` 으로 남긴다(#314 `slack_approve`).
 
 ## 8. 이 문서가 다루지 않는 것 (후속 PR 범위)
 

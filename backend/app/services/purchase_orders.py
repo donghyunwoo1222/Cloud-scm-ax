@@ -440,6 +440,7 @@ def change_status(company_id: int, db: Session, user_id: int, order_id: int, act
     잠금 덕분에 같은 발주서에 승인·취소가 동시에 와도 두 번째 요청은 첫 요청의 결과(바뀐 상태)를 보고 409 가 된다.
     입고(#35)도 발주서를 먼저 잠그므로 취소와 입고가 겹치지 않는다(잠금 순서: 회사 → 발주서 → 품목).
     상태 변경은 변경 이력에 status 한 행으로 남긴다(#181). reason 은 취소 사유: 발주함(ORDERED) 취소는 필수, 그 전 취소는 선택.
+    승인의 reason 은 경로 표시다: 슬랙 [승인] 버튼은 "슬랙에서 승인"을 넘기고, 웹 승인 API 는 넘기지 않는다(#314, slack_approve).
     """
     reason = (reason or "").strip() or None  # 공백뿐인 사유는 없는 것으로
     order = get_owned(company_id, db, PurchaseOrder, order_id, lock=True)  # 발주서 잠금. 다른 회사·없는 id 는 404
@@ -466,7 +467,7 @@ def change_status(company_id: int, db: Session, user_id: int, order_id: int, act
             raise AppError(422, "VALIDATION_ERROR", "발주함 상태의 발주서를 취소하려면 사유를 입력해 주세요.",
                            [{"field": "reason", "reason": "required"}])
         order.cancelled_at = func.now()  # 취소 시각
-    set_status(db, company_id, order, user_id, action, reason if action == "cancel" else None)  # 이력 → 상태 대입
+    set_status(db, company_id, order, user_id, action, reason if action in ("cancel", "approve") else None)  # 이력 → 상태 대입 (승인 reason 은 슬랙 승인 표시뿐, 웹 승인은 비움)
     db.flush()  # DB 에 보낸다 (확정은 API 가 요청 끝에)
     db.refresh(order)  # func.now() 로 넣은 시각을 실제 값으로 다시 읽는다
     return order

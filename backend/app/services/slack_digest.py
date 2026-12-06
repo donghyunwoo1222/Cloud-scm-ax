@@ -93,15 +93,18 @@ def _outcome(code: str, company_id: int, user_id: int | None = None, items: int 
     log.info("slack_digest outcome=%s company_id=%s user_id=%s items=%s error=%s", code, company_id, user_id, items, error)
 
 
-def _send_one(company_id: int, user_id: int, slack_user_id: str, text: str, day: date, count: int, endpoint: str = ENDPOINT) -> str:
-    """한 사람에게 한 통(endpoint: 알림 종류별 키 이름, 기본은 아침 추천, #314). 이 사람만의 세션·트랜잭션: 키 잡기 → 보내기 → 확정(실패면 취소). 사유 코드를 돌려준다."""
+def _send_one(company_id: int, user_id: int, slack_user_id: str, text: str, day: date, count: int, endpoint: str = ENDPOINT,
+              blocks: list[dict] | None = None) -> str:
+    """한 사람에게 한 통(endpoint: 알림 종류별 키 이름, 기본은 아침 추천, #314). 이 사람만의 세션·트랜잭션: 키 잡기 → 보내기 → 확정(실패면 취소). 사유 코드를 돌려준다.
+    blocks: 승인 대기 알림의 [승인] 버튼(#314). 없으면 글만 보낸다."""
     with SessionLocal() as db:
         if not idempotency.claim(db, company_id, endpoint, f"{day.isoformat()}:{user_id}"):  # 같은 날 이미 보냄 (동시 실행이면 앞의 확정을 기다린 뒤 False)
             db.rollback()
             _outcome("ALREADY_SENT", company_id, user_id)
             return "ALREADY_SENT"
         try:
-            slack_client.get_client().post_message(slack_user_id, text)  # 사용자 id 를 채널로 주면 봇과의 DM 으로 간다. 타임아웃 5초(slack_client)
+            extra = {"blocks": blocks} if blocks else {}  # 버튼이 있을 때만 블록을 함께 보낸다
+            slack_client.get_client().post_message(slack_user_id, text, **extra)  # 사용자 id 를 채널로 주면 봇과의 DM 으로 간다. 타임아웃 5초(slack_client)
         except SlackApiError as exc:
             db.rollback()  # 키도 취소: 다시 실행하면 이 사람에게만 다시 보낸다
             _outcome("SEND_FAILED", company_id, user_id, error=exc.response.get("error"))

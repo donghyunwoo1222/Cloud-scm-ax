@@ -32,7 +32,11 @@ from app.models import (  # 발주서, 변경 이력(회신), 공급업체, 사�
     Supplier,
     User,
 )
-from app.services import slack_digest, slack_link  # 사용자 목록·보내기·글 도구, 켜짐 여부
+from app.services import (  # 사용자 목록·보내기·글 도구, 켜짐 여부, [승인] 버튼
+    slack_approve,
+    slack_digest,
+    slack_link,
+)
 
 log = logging.getLogger(__name__)
 
@@ -83,6 +87,11 @@ def find_overdue(company_id: int, today: date) -> list[str]:
 
 def find_approval(company_id: int, today: date) -> list[str]:
     """만든 지 DRAFT_OLD_DAYS 일 지난 DRAFT. 오래된 것부터."""
+    return [line for _, line in approval_rows(company_id)]
+
+
+def approval_rows(company_id: int) -> list[tuple[str, str]]:
+    """승인 대기 DRAFT 의 (발주번호, 표시 줄). 발주번호는 [승인] 버튼 value 로만 쓴다(#314)."""
     now = datetime.now(UTC)
     with ReadSessionLocal() as db:
         rows = db.execute(
@@ -93,7 +102,7 @@ def find_approval(company_id: int, today: date) -> list[str]:
             .order_by(PurchaseOrder.created_at, PurchaseOrder.id)
         ).all()
         db.rollback()
-    return [f"{_name(r)} · 작성 후 {(now - r.created_at).days}일 지남" for r in rows]
+    return [(r.po_number, f"{_name(r)} · 작성 후 {(now - r.created_at).days}일 지남") for r in rows]
 
 
 def find_reply(company_id: int, today: date) -> list[str]:
@@ -143,8 +152,13 @@ def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date,
             people = [p for p in people if p[0] in admins]
         if not people:
             continue
+        numbers: list[str] = []  # [승인] 버튼을 붙일 발주번호 (승인 대기 종류만)
         try:
-            lines = FINDERS[kind](company_id, today)
+            if kind == "approval":
+                rows = approval_rows(company_id)
+                lines, numbers = [line for _, line in rows], [n for n, _ in rows[:MAX_LINES]]  # 글에 보이는 줄에만 버튼
+            else:
+                lines = FINDERS[kind](company_id, today)
         except Exception as exc:  # noqa: BLE001  이 회사 조회 실패는 이 회사만 건너뛴다 (원인은 로그에)
             log.warning("slack_notify kind=%s outcome=ERROR company_id=%s error=%s", kind, company_id, type(exc).__name__)
             counts["ERROR"] = counts.get("ERROR", 0) + len(people)
@@ -152,9 +166,10 @@ def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date,
         if not lines:  # 알릴 것이 없으면 보내지 않는다
             continue
         text = build_list_message(title, lines, settings.app_base_url, path)
+        blocks = slack_approve.approval_blocks(text, numbers) if numbers else None  # 받는 사람은 위에서 관리자만 남겼다
         for user_id, slack_user_id in people:
             try:
-                code = slack_digest._send_one(company_id, user_id, slack_user_id, text, today, len(lines), endpoint)
+                code = slack_digest._send_one(company_id, user_id, slack_user_id, text, today, len(lines), endpoint, blocks)
             except Exception as exc:  # noqa: BLE001  키 잡기 중 DB 오류 등
                 log.warning("slack_notify kind=%s outcome=ERROR company_id=%s user_id=%s error=%s", kind, company_id, user_id, type(exc).__name__)
                 code = "ERROR"
