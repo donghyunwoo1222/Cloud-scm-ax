@@ -24,6 +24,12 @@ const ALLOWED = [
   /^\/users$/,
 ];
 
+// 쿼리를 살려도 되는 경로와, 그 경로가 받는 쿼리 키·값 허용 목록. 서버(대시보드·알림)가 실제로 만드는 모양만 둔다
+// 예) /inventory?status=SHORTAGE. 값은 화면(inventory/page.tsx 의 STATUS_LABEL)이 받는 3개와 같다. 새 쿼리를 더하면 문서 표와 여기를 함께 고친다
+const ALLOWED_QUERY: Record<string, Record<string, string[]>> = {
+  "/inventory": { status: ["SHORTAGE", "NORMAL", "UNKNOWN"] },
+};
+
 // raw: 주소창의 next 값 그대로(아직 디코딩 안 한 것). 디코딩은 이 함수 안에서 정확히 한 번만 한다
 export function safeNext(raw: unknown): string {
   // 문자열이 아니거나 너무 길면 거절 (예: undefined, 1000자 문자열)
@@ -47,8 +53,21 @@ export function safeNext(raw: unknown): string {
   if (path.includes("..")) return FALLBACK;
   // 첫 글자 뒤에 // 가 있으면 거절. slice(1)이라 시작하는 // 도 걸린다 (예: //evil.com 은 다른 사이트 주소)
   if (path.slice(1).includes("//")) return FALLBACK;
-  // 쿼리(?)·해시(#)가 붙으면 거절 (예: /products?x=1). 허용 경로는 쿼리 없이 경로만 쓴다
-  if (path.includes("?") || path.includes("#")) return FALLBACK;
+  // 해시(#)는 항상 거절 (예: /products#a)
+  if (path.includes("#")) return FALLBACK;
+
+  // 쿼리(?)는 허용 목록에 있는 경로의 "키=값" 하나일 때만 통과. 문자열을 그대로 비교하므로 중복 키·추가 키·% 인코딩 우회는 모두 불일치로 거절된다
+  const q = path.indexOf("?");
+  if (q !== -1) {
+    const base = path.slice(0, q);
+    const [key, value, ...rest] = path.slice(q + 1).split("=");
+    // 예) /inventory?status=SHORTAGE 만 통과. /inventory?status=A&status=B, /inventory?x=1, /products?q=a 는 거절
+    // 직접 적은 키만 본다: constructor·__proto__·toString 같은 키가 객체 기본 속성으로 잡혀 오류가 나지 않게 (옛 브라우저도 되는 hasOwnProperty)
+    const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+    const keys = own(ALLOWED_QUERY, base) ? ALLOWED_QUERY[base] : {};
+    const values = own(keys, key) ? keys[key] : [];
+    return rest.length === 0 && values.includes(value) ? path : FALLBACK;
+  }
   // 허용 경로 14개 중 하나여야 통과 (예: /login, /products/new, /purchase-orders/abc 는 거절)
   if (!ALLOWED.some((re) => re.test(path))) return FALLBACK;
 
@@ -56,8 +75,11 @@ export function safeNext(raw: unknown): string {
 }
 
 // 로그인이 풀렸을 때 보낼 로그인 주소. 지금 경로가 허용 경로면 "/login?next=<경로>", 아니면 그냥 "/login"
-// pathname 은 location.pathname (쿼리·해시가 없다). 예) /purchase-orders/17 → /login?next=%2Fpurchase-orders%2F17
-// 예) /login, /change-password, /products/new 는 허용 밖이라 "/login" (next=/login 으로 돌고 도는 일도 없다)
-export function loginUrlFor(pathname: string): string {
-  return safeNext(pathname) === pathname ? "/login?next=" + encodeURIComponent(pathname) : "/login";
+// pathname 은 location.pathname, search 는 location.search(예: "?status=SHORTAGE"). 경로+쿼리가 허용 목록을 통과하면 둘 다 붙이고,
+// 쿼리 검사가 실패하면 경로만 붙인다. 예) /inventory + ?status=SHORTAGE → /login?next=%2Finventory%3Fstatus%3DSHORTAGE
+// 예) /products + ?q=컵 → /login?next=%2Fproducts. /login, /change-password, /products/new 는 허용 밖이라 "/login"
+export function loginUrlFor(pathname: string, search = ""): string {
+  const full = pathname + search; // 해시(location.hash)는 아예 받지 않는다
+  const target = safeNext(full) === full ? full : pathname; // 쿼리 검사 실패면 경로만
+  return safeNext(target) === target ? "/login?next=" + encodeURIComponent(target) : "/login";
 }

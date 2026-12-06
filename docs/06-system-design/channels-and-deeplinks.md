@@ -2,7 +2,7 @@
 
 작성 기준: 2026-11-16. 모든 소통을 SCM 안으로 옮기면 현장 담당자가 쓰지 않으므로, 채널마다 하는 일을 정해 둔다. 이 문서는 **역할과 링크 규칙을 정하는 문서**이고, 로그인 뒤 복귀 규칙(C-(4)~(8))은 코드로 구현했다.
 
-**코드 구현 상태: 구현 완료(#198 PR 2).** 규칙 C-(4)~(8)은 `frontend/app/lib/safe-next.ts`(검사 함수 `safeNext`, 로그인 주소 함수 `loginUrlFor`)와 `frontend/app/lib/safe-next.test.ts`(시험 50개)로 구현했고, `frontend/app/login/page.tsx`가 로그인 성공(`finish`, 비밀번호·관리자 인증코드 공통)과 "이미 로그인한 상태로 `/login` 열기" 두 곳에서 검사한 값으로 이동한다. 로그인이 풀려 로그인 화면으로 보낼 때(`app/lib/api.ts`의 요청 실패·파일 내려받기 실패, `change-password` 화면의 로그인 풀림)는 `loginUrlFor`가 지금 경로(쿼리·해시 제외)를 `next`로 붙인다. 직접 누른 로그아웃은 붙이지 않는다. 알림 쪽(서버가 링크를 만드는 부분)은 바꾸지 않았다.
+**코드 구현 상태: 구현 완료(#198 PR 2).** 규칙 C-(4)~(8)은 `frontend/app/lib/safe-next.ts`(검사 함수 `safeNext`, 로그인 주소 함수 `loginUrlFor`)와 `frontend/app/lib/safe-next.test.ts`로 구현했고, `frontend/app/login/page.tsx`가 로그인 성공(`finish`, 비밀번호·관리자 인증코드 공통)과 "이미 로그인한 상태로 `/login` 열기" 두 곳에서 검사한 값으로 이동한다. 로그인이 풀려 로그인 화면으로 보낼 때(`app/lib/api.ts`의 요청 실패·파일 내려받기 실패, `change-password` 화면의 로그인 풀림)는 `loginUrlFor`가 지금 경로를 `next`로 붙인다. 쿼리는 아래 "허용 쿼리" 표와 정확히 맞을 때만 함께 붙이고, 아니면 경로만 붙인다. 해시는 붙이지 않는다. 직접 누른 로그아웃은 붙이지 않는다. 알림 쪽(서버가 링크를 만드는 부분)은 바꾸지 않았다.
 
 **허용 경로 목록은 서버와 프런트가 같아야 한다.** 프런트는 `frontend/app/lib/safe-next.ts`의 `ALLOWED`다. 서버에는 허용 목록 상수가 없고, 알림 링크 경로가 `backend/app/services/slack_digest.py`의 `WEB_PATH`와 `slack_events.py`의 `WEB_ORDERS_PATH`에 따로 적혀 있다.
 
@@ -61,7 +61,8 @@
    - 경로에 `..`이 있다
    - 첫 글자 뒤에 `//`가 있다(시작하는 `//`는 다른 사이트 주소로 읽히므로 이 경우도 거절한다)
    - 아래 허용 경로 목록과 일치하지 않는다
-   - 쿼리(`?`)나 `#`가 붙어 있다
+   - `#`가 붙어 있다
+   - 쿼리(`?`)가 붙어 있는데, 아래 "허용 쿼리" 표의 `경로?키=값` 하나와 글자 그대로 일치하지 않는다(키 두 개 이상, 같은 키 중복, 모르는 키·값, 대소문자 다름, 빈 값 모두 거절)
    - 디코딩 전 원문이 200자를 넘는다(구현에서 더한 방어)
    - 공백·제어문자가 있다(구현에서 더한 방어. 허용 경로에는 쓰이지 않는다)
    - 한 번 디코딩한 값에 백슬래시(`\`)가 하나라도 있다(C-(8))
@@ -86,6 +87,14 @@
 
 허용 목록에 **없는** 실제 화면(5개, 알림으로 열지 않는다): `/purchase-orders/new`, `/purchase-orders/{id}/edit`, `/product-import`, `/receipt-import`, `/sales-import`. 로그인 전 화면(`/login`, `/forgot-password`, `/reset-password`, `/change-password`)도 `next` 도착지로 쓰지 않는다. 새 화면을 만들 때 알림으로 열어야 하면 이 표에 한 줄을 더한다.
 
+**허용 쿼리(경로마다 키 하나, 값은 목록 안에서만).** 이 표에 없는 쿼리는 C-(6)에서 거절한다. 검사는 한 번 디코딩한 값을 글자 그대로 비교하므로 `%2553HORTAGE`(이중 인코딩)·`status=SHORTAGE&status=NORMAL`(중복 키)은 표와 다르다는 이유로 거절된다.
+
+| 경로 | 키 | 허용 값 | 만드는 곳 |
+| --- | --- | --- | --- |
+| `/inventory` | `status` | `SHORTAGE`, `NORMAL`, `UNKNOWN` | 대시보드 바로가기(`dashboard.py`·`dashboard/page.tsx`), 챗봇·슬랙 조회 답변의 재고 링크(`chat_tools.py`의 `run_stock`, 값은 `StockArgs.status`의 3개, `slack_lookup.py`가 그대로 붙인다). 값은 재고 화면(`inventory/page.tsx`의 `STATUS_LABEL`)이 받는 3개와 같다 |
+
+`/inventory?product_id=…#movement-history`, `/purchase-orders?status=…` 같은 화면 안 링크는 알림 링크가 아니라서 허용하지 않는다(로그인 뒤에는 쿼리 없이 경로만 남는다). 허용 쿼리를 더하려면 이 표와 `safe-next.ts`의 `ALLOWED_QUERY`, 시험을 함께 고친다.
+
 8. **백슬래시(`\`)는 거절한다.** 브라우저가 `\`를 `/`처럼 읽을 수 있어 `/\evil.com`이 `//evil.com`이 될 수 있다. `%5C`는 한 번 디코딩하면 `\`가 되므로 같은 규칙으로 걸러진다.
 
 ### 규칙 대응 점검(예시, 코드 아님)
@@ -98,13 +107,17 @@
 | `https%3A%2F%2Fevil.com` | `https://evil.com` | 거절(`/`로 시작 안 함) |
 | `%2Fdashboard%2F..%2Fusers` | `/dashboard/../users` | 거절(`..`) |
 | `%252F%252Fevil.com` | `%2F%2Fevil.com` | 거절(허용 목록과 불일치, 다시 디코딩하지 않는다) |
+| `%2Finventory%3Fstatus%3DSHORTAGE` | `/inventory?status=SHORTAGE` | 허용(허용 쿼리) |
+| `%2Finventory%3Fstatus%3DEVIL` | `/inventory?status=EVIL` | 거절(허용 값 아님) |
+| `%2Finventory%3Fstatus%3DSHORTAGE%26status%3DNORMAL` | `/inventory?status=SHORTAGE&status=NORMAL` | 거절(키 두 개) |
+| `%2Fproducts%3Fq%3D1` | `/products?q=1` | 거절(허용 쿼리 없는 경로) |
 
 ## D. 알려진 한계
 
 - **임시 비밀번호 계정은 원래 화면으로 복귀하지 않는다.** 로그인 뒤 `(app)/layout.tsx`가 `must_change_password` 계정을 `/change-password`로 보내고, 비밀번호를 바꾸면 `/dashboard`로 간다. 이 흐름에서 `next`는 잃어버린다. 임시 비밀번호는 처음 한 번뿐이라 지금은 받아들인다.
 - **슬랙 초안 결과는 발주서별 상세 주소(최대 5장)와 전체 목록을 함께 안내한다.** 초안 여러 장을 한 번에 만들 수 있어서, 발주서 번호 옆에 `/purchase-orders/{id}` 상세 주소를 적고(6장 이상이면 앞 5장만, 나머지는 번호만) 글 끝에 `/purchase-orders` 목록 주소를 함께 붙인다. 규칙 C-(1)의 "하나의 알림은 하나의 화면"은 발주서 한 장마다 상세 주소 하나로 지켜지고, 목록은 6장 이상일 때 남은 발주서를 찾는 보조 링크다.
 - **서버와 프런트의 허용 경로 목록을 따로 관리해야 한다.** 서버는 알림 링크를 만들 때, 프런트는 `next`를 검사할 때 같은 14개를 쓴다. 한쪽에만 화면을 더하면 링크가 있는데 로그인 뒤 홈으로 가는 어긋남이 생긴다. 한 파일로 합치는 방법(프런트 코드를 서버가 읽거나 공용 JSON)은 정하지 않고 둔다.
-- **쿼리는 복원하지 않는다(경로만).** `/login?next=`에는 경로만 담기고 `?`·`#` 뒤는 버린다(규칙 C-(6)이 거절하므로). 예) 풀리기 전 화면이 `/products?q=컵`이어도 로그인 뒤에는 `/products`로 간다.
+- **쿼리는 허용 쿼리만 복원한다.** `/login?next=`에는 경로와, "허용 쿼리" 표에 맞는 쿼리만 담긴다. 나머지 쿼리와 `#` 뒤는 버린다(규칙 C-(6)이 거절하므로). 예) `/inventory?status=SHORTAGE`는 그대로 돌아오고, `/products?q=컵`은 로그인 뒤 `/products`로 간다.
 
 - **독촉 메일의 회사 하루 상한은 느슨하다(#269).** 발주서 행만 잠그고 회사 행은 잠그지 않는다(SMTP 를 기다리는 최대 10초 동안 그 회사의 발주 작성·추천 초안이 멈추지 않게). 서로 다른 발주에 동시에 보내면 상한을 조금 넘을 수 있다. 같은 발주의 간격·횟수는 잠금 안에서 세므로 정확하다.
 - **독촉 메일이 나갔는데 기록 저장이 실패한 뒤의 짧은 틈(#269).** 저장 실패 때 롤백으로 잠금이 풀린 뒤 UNSAVED 행을 넣기 전에 기다리던 다른 요청이 들어오면 한 통이 더 나갈 수 있다. UNSAVED 행 저장까지 실패하면 그 한 통은 횟수에 세지 않는다. 500 안내 문장이 "다시 보내지 말라"고 알린다.
