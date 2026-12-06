@@ -58,3 +58,46 @@ test("loginUrlFor: /login·/change-password·허용 밖은 그냥 /login (next �
     assert.equal(loginUrlFor(p), "/login", p);
   }
 });
+
+// ---- 쿼리 허용 (경로+쿼리 허용 목록) ----
+test("쿼리: 서버가 만드는 /inventory?status=값 3개는 통과", () => {
+  for (const v of ["SHORTAGE", "NORMAL", "UNKNOWN"]) {
+    assert.equal(safeNext(`/inventory?status=${v}`), `/inventory?status=${v}`);
+    assert.equal(safeNext(encodeURIComponent(`/inventory?status=${v}`)), `/inventory?status=${v}`);
+  }
+});
+const QUERY_REJECTED = [
+  "/inventory?status=shortage", "/inventory?status=", "/inventory?status", "/inventory?", "/inventory?status=SHORTAGE&status=NORMAL",
+  "/inventory?status=SHORTAGE&x=1", "/inventory?x=1", "/inventory?status=SHORTAGE#a", "/inventory?status=SHORTAGE=1",
+  "/inventory?status=%2553HORTAGE", "/inventory?status=SHORTAGE%26status%3DNORMAL", "/inventory?status=javascript:alert(1)",
+  "/inventory?status=//evil.com", "/inventory?status=\evil.com", "/inventory?status=%5Cevil.com", "/inventory?status=SHORTAGE ", "/inventory?next=/dashboard",
+  "/inventory?product_id=3", "/products?status=SHORTAGE", "/dashboard?status=SHORTAGE", "/purchase-orders?status=DRAFT",
+  "/inventory/?status=SHORTAGE", "//inventory?status=SHORTAGE", "/inventory?status=SHORTAGE?status=NORMAL",
+  "/inventory?status=" + "A".repeat(300), "/inventory?constructor=x", "/inventory?__proto__=x", "/inventory?toString=x",
+  "/inventory?hasOwnProperty=status", "/inventory?=SHORTAGE", "/inventory?status%3DSHORTAGE%3D1",
+  "/inventory?status=SHORTAGE%3D1", "/inventory%3Fstatus%3DSHORTAGE%3Fstatus%3DNORMAL", "/inventory?status=SHORT%09AGE",
+  "/inventory?status=SHORTAGE%0A",
+];
+for (const v of QUERY_REJECTED) {
+  test(`쿼리 거절 → /dashboard: ${v.slice(0, 50)}`, () => assert.equal(safeNext(v), "/dashboard"));
+}
+test("쿼리: 이중 인코딩·인코딩된 해시는 거절", () => {
+  assert.equal(safeNext("%252Finventory%253Fstatus%253DSHORTAGE"), "/dashboard"); // 한 번만 풀면 %2Finventory... 로 허용 밖
+  assert.equal(safeNext("%2Finventory%3Fstatus%3DSHORTAGE%23a"), "/dashboard");
+});
+test("loginUrlFor: 허용 쿼리는 next 에 붙이고, 아니면 경로만", () => {
+  assert.equal(loginUrlFor("/inventory", "?status=SHORTAGE"), "/login?next=%2Finventory%3Fstatus%3DSHORTAGE");
+  assert.equal(safeNext("%2Finventory%3Fstatus%3DSHORTAGE"), "/inventory?status=SHORTAGE"); // 로그인 화면이 되돌려 읽는 값
+  assert.equal(loginUrlFor("/inventory", "?status=EVIL"), "/login?next=%2Finventory");
+  assert.equal(loginUrlFor("/inventory", "?status=SHORTAGE&status=NORMAL"), "/login?next=%2Finventory");
+  assert.equal(loginUrlFor("/products", "?q=컵"), "/login?next=%2Fproducts");
+  assert.equal(loginUrlFor("/inventory", ""), "/login?next=%2Finventory");
+  assert.equal(loginUrlFor("/login", "?status=SHORTAGE"), "/login");
+  assert.equal(loginUrlFor("/change-password", "?status=SHORTAGE"), "/login");
+});
+test("loginUrlFor: 인코딩된 search·해시·빈 쿼리는 경로만, 인코딩된 경로는 /login", () => {
+  assert.equal(loginUrlFor("/inventory", "?status=SHORT%41GE"), "/login?next=%2Finventory"); // 원문과 디코딩 값이 달라 쿼리를 버린다
+  assert.equal(loginUrlFor("/inventory", "#x"), "/login?next=%2Finventory");
+  assert.equal(loginUrlFor("/inventory", "?"), "/login?next=%2Finventory");
+  assert.equal(loginUrlFor("/inventory%3Fstatus=SHORTAGE"), "/login");
+});

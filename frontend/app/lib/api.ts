@@ -101,7 +101,7 @@ async function request(path: string, options: Options) {
 
   if (response.status === 401 && redirectOn401) {
     // 이 함수는 React 컴포넌트 밖이라 useRouter 를 쓸 수 없고, 전체 새로고침으로 이전 사용자의 화면 상태도 비우려고 일부러 쓴다
-    window.location.assign(loginUrlFor(window.location.pathname)); // 로그인이 풀렸으면 로그인 화면으로 (지금 화면의 경로를 next 로 붙인다, 이벤트 안이라 window 접근 가능)
+    window.location.assign(loginUrlFor(window.location.pathname, window.location.search)); // 로그인이 풀렸으면 로그인 화면으로 (지금 화면의 경로를 next 로 붙인다, 이벤트 안이라 window 접근 가능)
   }
   const error = json?.error; // 서버 오류 본문
   throw new ApiError(
@@ -124,7 +124,7 @@ export async function apiDownload(path: string, fallbackName = "export"): Promis
   }
   if (!response.ok) {
     if (response.status === 401) {
-      window.location.assign(loginUrlFor(window.location.pathname)); // 로그인이 풀렸으면 로그인 화면으로 (경로를 next 로)
+      window.location.assign(loginUrlFor(window.location.pathname, window.location.search)); // 로그인이 풀렸으면 로그인 화면으로 (경로를 next 로)
     }
     const error = (await response.json().catch(() => null))?.error; // 서버 오류 본문 (예: EXPORT_TOO_LARGE)
     throw new ApiError(response.status, error?.code ?? "UNKNOWN_ERROR", error?.message ?? "내보내지 못했습니다.", error?.details ?? null);
