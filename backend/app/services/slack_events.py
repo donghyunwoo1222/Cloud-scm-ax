@@ -42,6 +42,7 @@ from app.services import (  # 중복 막기, 메시지 보내기, 연결 코드,
     slack_client,
     slack_link,
     slack_lookup,
+    slack_table,
 )
 from app.services.slack_digest import _escape  # & < > 바꾸기 (아침 DM 과 같은 규칙)
 
@@ -219,10 +220,12 @@ def _order_blocks(text: str, token: str) -> list[dict] | None:
     return [*blocks, {"type": "actions", "block_id": "order", "elements": [button("확인", CONFIRM_ID, style="primary"), button("취소", CANCEL_ID)]}]
 
 
-def _send(dm: Dm, text: str, blocks: list[dict] | None = None) -> None:
-    """답장 한 통. 실패해도 예외를 밖으로 내지 않는다(DB 는 이미 커밋됨). 슬랙 오류는 짧은 error 코드만 남긴다."""
+def _send(dm: Dm, text: str, blocks: list[dict] | None = None, table: list[dict] | None = None) -> None:
+    """답장 한 통. 실패해도 예외를 밖으로 내지 않는다(DB 는 이미 커밋됨). 슬랙 오류는 짧은 error 코드만 남긴다.
+    table 이 있으면 표 블록으로 먼저 보내고, 슬랙이 거절하면 blocks(글 블록)로 한 번 더 보낸다(알림이 사라지지 않게)."""
     try:
-        slack_client.get_client().post_message(dm.channel, text, dm.thread_ts, blocks)
+        client = slack_client.get_client()
+        slack_table.send_with_fallback(lambda b: client.post_message(dm.channel, text, dm.thread_ts, b), table, blocks)
     except SlackApiError as exc:
         log.warning("slack_event outcome=%s event_id=%s error=%s", "SEND_FAILED", dm.event_id, exc.response.get("error"))
     except Exception as exc:  # noqa: BLE001  연결 실패·토큰 없음 등 무엇이든 웹에 영향을 주면 안 된다
@@ -257,10 +260,10 @@ def _process(db: Session, dm: Dm, at: datetime, state: dict) -> tuple | None:
             log.info("slack_order action=PROPOSE outcome=RATE_LIMITED company_id=%s user_id=%s", link.company_id, link.user_id)
             return RATE_LIMITED, None
         if slack_lookup.is_lookup(dm.text):  # 발주 모양이 없고 조회 낱말·물음표가 있으면 조회 (규칙만, LLM 으로 분류하지 않는다)
-            text = slack_lookup.answer(db, link, dm.text)  # 회사·사용자는 연결 행의 값
+            text, table = slack_lookup.answer(db, link, dm.text)  # 회사·사용자는 연결 행의 값
             db.rollback()  # 조회는 읽기만 한다(통계는 ask_tools 가 이미 확정했다)
             _outcome("LOOKUP", dm.event_id)
-            return text, None, True  # 세 번째 값: 답을 Block Kit 으로 보낸다
+            return text, None, True, table  # 세 번째 값: 답을 Block Kit 으로 보낸다. 네 번째: 표 블록(없으면 None)
         reply = chat_order.propose(db, link.company_id, link.user_id, dm.text, at.astimezone(SEOUL).date(), at)  # 회사·사용자는 연결 행의 값
         db.rollback()  # 읽기만 했다
         _outcome("ORDER_PROPOSED" if reply.token else "ORDER_NO_PROPOSAL", dm.event_id)
@@ -299,12 +302,13 @@ def handle_event(envelope: dict, at: datetime) -> None:
             _send(dm, _escape(DM_ERROR))
         return
     if result:
-        text, token, *as_blocks = result
-        blocks = _order_blocks(text, token) if token else (_text_blocks(text) if as_blocks else None)  # 조회 답은 줄 단위 section 블록
+        text, token, *extra = result  # extra: 조회 답이면 [True, 표 블록 또는 None]
+        blocks = _order_blocks(text, token) if token else (_text_blocks(text) if extra else None)  # 조회 답은 줄 단위 section 블록
+        table = extra[1] if len(extra) > 1 else None  # 조회 답의 표 블록. 거절되면 위 blocks(글)로 대체
         if token and blocks is None:  # 요약이 너무 길어 다 보여 줄 수 없다: 버튼 없이 거절(토큰은 버려지고 아무것도 만들어지지 않는다)
             _outcome("SUMMARY_TOO_LONG", dm.event_id)
             text = MSG_SPLIT
-        _send(dm, _escape(text), blocks)  # 슬랙 글에서 & < > 는 바꿔 보낸다
+        _send(dm, _escape(text), blocks, table)  # 슬랙 글에서 & < > 는 바꿔 보낸다
 
 
 # ----- 버튼 (block_actions) -----
@@ -393,7 +397,10 @@ def _handle_approve(click: Click, blocks) -> None:
         _tell(click, text)
         return
     try:
-        slack_client.get_client().update_message(click.channel, click.ts, _escape(text), new_blocks)
+        client = slack_client.get_client()
+        # 원래 메시지에 표 블록이 있으면 그대로 다시 보낸다. 슬랙이 그 표를 거절하면 표만 뺀 블록(결과 문구·남은 버튼)으로 한 번 더
+        slack_table.send_with_fallback(lambda b: client.update_message(click.channel, click.ts, _escape(text), b),
+                                       new_blocks, [b for b in new_blocks if b.get("type") != "table"])
     except Exception as exc:  # noqa: BLE001  바꾸기 실패해도 승인 결과는 그대로. 누른 사람에게 따로 알린다
         _action_outcome("UPDATE_FAILED", exc.response.get("error") if isinstance(exc, SlackApiError) else type(exc).__name__)
         _tell(click, text)

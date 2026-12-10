@@ -17,7 +17,14 @@ from sqlalchemy.orm import Session  # DB 세션 타입
 from app.config import settings  # APP_BASE_URL (사이트 링크)
 from app.errors import AppError  # 한도·꺼짐·개인정보 차단 등 정해진 거절
 from app.models import SlackLink, User  # 연결 행, 웹 사용자
-from app.services import chat_order, chat_tools  # 연결 조건 검사, 웹과 같은 조회 도구
+from app.services import (  # 연결 조건 검사, 웹과 같은 조회 도구, 표 블록
+    chat_order,
+    chat_tools,
+    slack_table,
+)
+from app.services.slack_digest import (
+    _escape,  # 슬랙 글의 & < > 바꾸기 (표 칸은 raw_text 라 바꾸지 않는다)
+)
 
 log = logging.getLogger(__name__)
 
@@ -69,25 +76,43 @@ def format_reply(reply: dict) -> str:
         return "\n".join(lines)
     rows = result["rows"][:SHOW_ROWS]
     lines = [f"*{result['title']}*", result["summary"], *(_row(result["columns"], r) for r in rows)]
+    return "\n".join(lines + _tail(result, len(rows)))
+
+
+def _tail(result: dict, shown: int) -> list[str]:
+    """맺음 줄들: 못 보인 건수 또는 웹 링크, 그리고 단가 안내. 글 목록과 표 메시지가 함께 쓴다."""
     url = _site(result["link"])
-    if result["total"] > len(rows):  # 더 있으면 '더 보기는 사이트에서'
-        lines.append(f"나머지 {result['total'] - len(rows):,}건은 사이트에서 볼 수 있어요." + (f" {url}" if url else ""))
+    out = []
+    if result["total"] > shown:  # 더 있으면 '더 보기는 사이트에서'
+        out.append(f"나머지 {result['total'] - shown:,}건은 사이트에서 볼 수 있어요." + (f" {url}" if url else ""))
     elif url:
-        lines.append(f"웹에서 보기: {url}")
-    lines.append(NO_PRICE)
-    return "\n".join(lines)
+        out.append(f"웹에서 보기: {url}")
+    out.append(NO_PRICE)
+    return out
 
 
-def answer(db: Session, link: SlackLink, text: str) -> str:
-    """연결된 사람의 조회 질문에 답한다. 회사·사용자는 연결 행의 값만 쓴다(슬랙 본문의 값은 쓰지 않는다)."""
+def table_blocks(reply: dict) -> list[dict] | None:
+    """조회 답을 표 블록으로: 제목·요약 + 표(상위 SHOW_ROWS 행) + 맺음 글. 표로 보일 행이 없으면 None(글만 보낸다). 순수 함수."""
+    result = reply.get("result")
+    if reply.get("kind") != "TOOL" or not result or not result["rows"]:
+        return None
+    columns = result["columns"]
+    rows = [[r.get(c["key"]) for c in columns] for r in result["rows"][:SHOW_ROWS]]  # 허용 칸만 담긴 행(chat_tools._table 이 이미 걸렀다)
+    shown = min(len(rows), slack_table.TABLE_ROWS)  # 표가 실제로 그리는 행 수
+    intro = _escape(f"*{result['title']}*\n{result['summary']}")
+    return slack_table.table_message(intro, [c["label"] for c in columns], rows, _escape("\n".join(_tail(result, shown))))
+
+
+def answer(db: Session, link: SlackLink, text: str) -> tuple[str, list[dict] | None]:
+    """연결된 사람의 조회 질문에 답한다. (글, 표 블록 또는 None)을 돌려준다. 회사·사용자는 연결 행의 값만 쓴다(슬랙 본문의 값은 쓰지 않는다)."""
     if not chat_order._linked(db, link.company_id, link.user_id):  # 비활성·임시 비밀번호 사용자는 웹처럼 막는다(LLM 안 부름)
         log.info("slack_lookup outcome=NOT_ALLOWED company_id=%s user_id=%s", link.company_id, link.user_id)
-        return NOT_ALLOWED
+        return NOT_ALLOWED, None
     user = db.scalar(select(User).where(User.id == link.user_id, User.company_id == link.company_id))  # 두 표의 회사가 같아야 한다
     try:
         reply = chat_tools.ask_tools(db, user, text, [])  # 웹 '데이터 조회'와 같은 함수·같은 한도·같은 통계
     except AppError as exc:  # 꺼짐·분당 한도·하루 한도·개인정보 차단·LLM 실패: 정해진 안내 문장(입력 글은 담기지 않는다)
         log.info("slack_lookup outcome=%s company_id=%s user_id=%s", exc.code, link.company_id, link.user_id)
-        return SLACK_TEXT.get(exc.code, exc.message)  # 웹 화면을 가리키는 문장은 슬랙에 맞게 바꾼다
+        return SLACK_TEXT.get(exc.code, exc.message), None  # 웹 화면을 가리키는 문장은 슬랙에 맞게 바꾼다
     log.info("slack_lookup outcome=%s company_id=%s user_id=%s", reply["kind"], link.company_id, link.user_id)
-    return format_reply(reply)
+    return format_reply(reply), table_blocks(reply)

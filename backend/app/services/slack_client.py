@@ -18,11 +18,12 @@ class SlackClient:
 
     def post_message(self, channel: str, text: str, thread_ts: str | None = None, blocks: list[dict] | None = None) -> None:
         """channel(DM 이면 D… id)에 text 를 보낸다. thread_ts 가 있으면 그 스레드에 답한다. blocks 가 있으면 버튼 등 블록으로 보이고 text 는 알림 문구가 된다. 실패하면 slack_sdk 예외."""
-        self._web.chat_postMessage(channel=channel, text=text, thread_ts=thread_ts, blocks=blocks)  # None 인 값은 slack_sdk 가 빼고 보낸다
+        # unfurl_*=False: 알림 속 웹 링크 아래에 미리보기 카드가 붙지 않게 한다. None 인 값은 slack_sdk 가 빼고 보낸다
+        self._web.chat_postMessage(channel=channel, text=text, thread_ts=thread_ts, blocks=blocks, unfurl_links=False, unfurl_media=False)
 
     def update_message(self, channel: str, ts: str, text: str, blocks: list[dict]) -> None:
         """이미 보낸 메시지(ts)를 바꾼다. blocks 를 반드시 넘겨 원래 버튼 블록을 덮어쓴다(글만 바꾸면 버튼이 남을 수 있다)."""
-        self._web.chat_update(channel=channel, ts=ts, text=text, blocks=blocks)
+        self._web.chat_update(channel=channel, ts=ts, text=text, blocks=blocks, unfurl_links=False, unfurl_media=False)  # 바꿀 때도 미리보기 없음
 
     def post_ephemeral(self, channel: str, user: str, text: str) -> None:
         """channel 안에서 user 한 사람에게만 보이는 안내를 보낸다(다른 사람 화면에는 안 보인다)."""
