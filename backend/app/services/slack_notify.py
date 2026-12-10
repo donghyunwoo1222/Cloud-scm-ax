@@ -36,6 +36,7 @@ from app.services import (  # 사용자 목록·보내기·글 도구, 켜짐 �
     slack_approve,
     slack_digest,
     slack_link,
+    slack_table,
 )
 
 log = logging.getLogger(__name__)
@@ -82,16 +83,17 @@ def find_overdue(company_id: int, today: date) -> list[str]:
             .order_by(due, PurchaseOrder.id)
         ).all()
         db.rollback()  # 읽기만 했다
-    return [f"{_name(r)} · 납기 {_due_text(r.due)} ({(today - r.due).days}일 지남)" for r in rows]
+    return [(f"{_name(r)} · 납기 {_due_text(r.due)} ({(today - r.due).days}일 지남)",  # (글 한 줄, 표 칸들)
+             [r.po_number, r.supplier_name, _due_text(r.due), f"{(today - r.due).days}일"]) for r in rows]
 
 
-def find_approval(company_id: int, today: date) -> list[str]:
+def find_approval(company_id: int, today: date) -> list[tuple[str, list[str]]]:
     """만든 지 DRAFT_OLD_DAYS 일 지난 DRAFT. 오래된 것부터."""
-    return [line for _, line in approval_rows(company_id)]
+    return [(line, cells) for _, line, cells in approval_rows(company_id)]
 
 
-def approval_rows(company_id: int) -> list[tuple[str, str]]:
-    """승인 대기 DRAFT 의 (발주번호, 표시 줄). 발주번호는 [승인] 버튼 value 로만 쓴다(#314)."""
+def approval_rows(company_id: int) -> list[tuple[str, str, list[str]]]:
+    """승인 대기 DRAFT 의 (발주번호, 글 한 줄, 표 칸들). 발주번호는 [승인] 버튼 value 로도 쓴다(#314)."""
     now = datetime.now(UTC)
     with ReadSessionLocal() as db:
         rows = db.execute(
@@ -102,10 +104,11 @@ def approval_rows(company_id: int) -> list[tuple[str, str]]:
             .order_by(PurchaseOrder.created_at, PurchaseOrder.id)
         ).all()
         db.rollback()
-    return [(r.po_number, f"{_name(r)} · 작성 후 {(now - r.created_at).days}일 지남") for r in rows]
+    return [(r.po_number, f"{_name(r)} · 작성 후 {(now - r.created_at).days}일 지남",
+             [r.po_number, r.supplier_name, f"{(now - r.created_at).days}일"]) for r in rows]
 
 
-def find_reply(company_id: int, today: date) -> list[str]:
+def find_reply(company_id: int, today: date) -> list[tuple[str, list[str]]]:
     """공급업체가 메일 링크로 회신(확인·납기)한 발주. 변경 이력의 행위자가 비어 있으면 공급업체다(#265)."""
     start, end = reply_window(today)
     with ReadSessionLocal() as db:
@@ -119,20 +122,38 @@ def find_reply(company_id: int, today: date) -> list[str]:
             .order_by(func.max(PoChangeLog.created_at).desc(), PurchaseOrder.id)
         ).all()
         db.rollback()
-    return [_name(r) for r in rows]
+    return [(_name(r), [r.po_number, r.supplier_name]) for r in rows]
 
 
-FINDERS = {"overdue": find_overdue, "approval": find_approval, "reply": find_reply}
+FINDERS = {"overdue": find_overdue, "approval": find_approval, "reply": find_reply}  # 종류 → [(글 한 줄, 표 칸들)]
+HEADERS = {  # 종류 → 표 머리글 (칸 순서는 위 finder 의 칸들과 같다)
+    "overdue": ["발주번호", "공급업체", "납기", "지연"],
+    "approval": ["발주번호", "공급업체", "작성 후"],
+    "reply": ["발주번호", "공급업체"],
+}
+
+
+def _footer(total: int, shown: int, base_url: str, path: str) -> str:
+    """맺음 글: 못 보인 건수('외 N건')와 웹 링크. https 가 아니면 링크 대신 화면 이름만."""
+    url = base_url.rstrip("/") + path if base_url.startswith("https://") else None
+    rest = total - shown
+    where = f"웹에서 확인해 주세요: {url}" if url else "웹의 '발주서' 화면에서 확인해 주세요."
+    return f"외 {rest:,}건은 {where}" if rest > 0 else f"자세한 내용은 {where}"
 
 
 def build_list_message(title: str, lines: list[str], base_url: str, path: str) -> str:
-    """제목 + 상위 MAX_LINES 줄 + 웹 링크 문구. DB·슬랙을 쓰지 않는 순수 함수. https 가 아니면 링크 대신 화면 이름만."""
-    url = base_url.rstrip("/") + path if base_url.startswith("https://") else None
+    """제목 + 상위 MAX_LINES 줄 + 웹 링크 문구. DB·슬랙을 쓰지 않는 순수 함수. 알림 문구이자 표가 거절될 때의 대체 글."""
     out = [title, f"{len(lines):,}건 있어요.", ""] + [f"· {line}" for line in lines[:MAX_LINES]]
-    rest = len(lines) - MAX_LINES
-    where = f"웹에서 확인해 주세요: {url}" if url else "웹의 '발주서' 화면에서 확인해 주세요."
-    out.append(f"외 {rest:,}건은 {where}" if rest > 0 else f"자세한 내용은 {where}")
+    out.append(_footer(len(lines), MAX_LINES, base_url, path))
     return "\n".join(out)
+
+
+def build_table_blocks(kind: str, title: str, cells: list[list[str]], base_url: str, path: str, numbers: list[str] | None = None) -> list[dict]:
+    """같은 목록을 표 블록으로: 제목·건수 + 표(상위 TABLE_ROWS 행) + 맺음 글 + (승인 대기면) 보이는 행의 [승인] 버튼. 순수 함수."""
+    shown = slack_table.TABLE_ROWS
+    buttons = slack_approve.approval_blocks("", numbers[:shown])[1:] if numbers else []  # 앞 section 은 버리고 버튼 줄만 (빈 글은 한도 안)
+    return slack_table.table_message(f"{title}\n{len(cells):,}건 있어요.", HEADERS[kind], cells,
+                                     _footer(len(cells), shown, base_url, path), buttons)
 
 
 def _admin_ids() -> set[int]:
@@ -156,20 +177,22 @@ def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date,
         try:
             if kind == "approval":
                 rows = approval_rows(company_id)
-                lines, numbers = [line for _, line in rows], [n for n, _ in rows[:MAX_LINES]]  # 글에 보이는 줄에만 버튼
+                found, numbers = [(line, cells) for _, line, cells in rows], [n for n, _, _ in rows[:MAX_LINES]]  # 글에 보이는 줄에만 버튼
             else:
-                lines = FINDERS[kind](company_id, today)
+                found = FINDERS[kind](company_id, today)
         except Exception as exc:  # noqa: BLE001  이 회사 조회 실패는 이 회사만 건너뛴다 (원인은 로그에)
             log.warning("slack_notify kind=%s outcome=ERROR company_id=%s error=%s", kind, company_id, type(exc).__name__)
             counts["ERROR"] = counts.get("ERROR", 0) + len(people)
             continue
-        if not lines:  # 알릴 것이 없으면 보내지 않는다
+        if not found:  # 알릴 것이 없으면 보내지 않는다
             continue
-        text = build_list_message(title, lines, settings.app_base_url, path)
+        lines, cells = [line for line, _ in found], [c for _, c in found]
+        text = build_list_message(title, lines, settings.app_base_url, path)  # 알림 문구이자 표 실패 때의 대체 글
         blocks = slack_approve.approval_blocks(text, numbers) if numbers else None  # 받는 사람은 위에서 관리자만 남겼다
+        table = build_table_blocks(kind, title, cells, settings.app_base_url, path, numbers)
         for user_id, slack_user_id in people:
             try:
-                code = slack_digest._send_one(company_id, user_id, slack_user_id, text, today, len(lines), endpoint, blocks)
+                code = slack_digest._send_one(company_id, user_id, slack_user_id, text, today, len(lines), endpoint, blocks, table)
             except Exception as exc:  # noqa: BLE001  키 잡기 중 DB 오류 등
                 log.warning("slack_notify kind=%s outcome=ERROR company_id=%s user_id=%s error=%s", kind, company_id, user_id, type(exc).__name__)
                 code = "ERROR"

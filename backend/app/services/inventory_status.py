@@ -21,6 +21,7 @@ from app.services.recommendations import (  # 추천 계산 입력 조회(쿼리
     in_transit,
 )
 from app.services.stock import stock_rows  # 품목들의 현재고 응답 칸
+from app.services.stock_value import stock_value  # 재고 금액 규칙 (한 곳)
 from app.services.tenant import get_owned  # 경로 id 로 우리 회사 품목 찾기 (다른 회사 404)
 
 
@@ -35,13 +36,16 @@ def status_map(company_id: int, db: Session, today: date, product_ids: list[int]
     return {product.id: status_of(result) for product, *_, result in calculate_for(company_id, db, today, product_ids)}
 
 
-def with_status(company_id: int, db: Session, today: date, products: list[Product], statuses: dict | None = None) -> list[dict]:
+def with_status(company_id: int, db: Session, today: date, products: list[Product], statuses: dict | None = None, with_value: bool = False) -> list[dict]:
     """현재고 응답 칸에 in_transit·status·status_reason 을 더한다. 비활성 품목은 상태 없음(null)."""
     rows = stock_rows(company_id, db, products)  # 현재고 (한 번의 GROUP BY)
     if statuses is None:  # 미리 계산한 상태가 없으면 이 품목들만 계산
         statuses = status_map(company_id, db, today, [p.id for p in products if p.is_active])
     transit = in_transit(company_id, db)  # 비활성 품목도 진행 중 발주는 있을 수 있어 따로 구한다 (쿼리 2번)
+    cost = {p.id: p.unit_cost for p in products}
     for row in rows:
+        if with_value:  # 원가 계열 값이라 화면·내보내기가 요청할 때만 붙인다 (챗봇·슬랙 경로는 기본값 False)
+            row["stock_value"] = stock_value(row["current_stock"], cost[row["product_id"]])  # 현재 단가 기준. 단가 없으면 null
         status, reason, reorder_point = statuses.get(row["product_id"], (None, None, None))  # 비활성이면 (None, None)
         row.update(in_transit=transit.get(row["product_id"], 0), status=status, status_reason=reason, reorder_point=reorder_point)
     return rows
@@ -51,6 +55,7 @@ def list_stock(
     company_id: int, db: Session, today: date, page: PageParams, include_inactive: bool, status: str | None,
     *, q: str | None = None,  # 품목명·SKU·옵션 검색어는 생략할 수 있다
     group_code: str | None = None,  # 그룹 코드 정확 일치 필터도 생략할 수 있다
+    with_value: bool = False,  # true 면 줄마다 재고 금액(stock_value)을 붙인다
     cache: dict | None = None,  # 내보내기가 여러 쪽을 읽을 때 상태 계산을 한 번만 하려고 넘기는 빈 딕셔너리 (#191)
 ) -> tuple[list[dict], dict]:
     """GET /stock. 상태 필터가 없으면 지금처럼 DB 가 쪽을 자르고 그 쪽만 계산한다.
@@ -60,7 +65,7 @@ def list_stock(
     """
     if status is None:
         products, meta = list_products(company_id, db, page, include_inactive, q, group_code=group_code)  # 검색과 활성 조건으로 거른 뒤 DB가 쪽을 나눈다
-        return with_status(company_id, db, today, products), meta
+        return with_status(company_id, db, today, products, None, with_value), meta
     # shortcut: 검색에 맞는 활성 품목의 상태를 파이썬에서 계산하고 쪽을 나눈다. 수천 개에서 느려지면 계산 결과 저장을 검토한다
     if cache is not None and "rows" in cache:
         rows = cache["rows"]  # 같은 요청의 앞선 쪽에서 계산한 결과를 다시 쓴다
@@ -73,7 +78,7 @@ def list_stock(
     start = (page.page - 1) * page.page_size  # 예) 2쪽, 20개씩 → 20번째부터
     page_products = products[start:start + page.page_size]
     meta = {"page": page.page, "page_size": page.page_size, "total": len(products)}  # 목록 공통 meta 모양
-    return with_status(company_id, db, today, page_products, statuses), meta
+    return with_status(company_id, db, today, page_products, statuses, with_value), meta
 
 
 def get_stock(company_id: int, db: Session, today: date, product_id: int) -> dict:

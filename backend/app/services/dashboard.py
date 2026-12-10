@@ -22,6 +22,11 @@ from app.services.recommend import (  # 과잉 기준(일), 과잉 판정, 부�
     stock_status,
 )
 from app.services.recommendations import calculate_for  # 추천 계산 (쿼리 5번)
+from app.services.stock_value import (  # 재고 금액 규칙 (한 곳)
+    company_total,
+    stock_value,
+    value_totals,
+)
 
 # 장기재고 기준: 현재고가 있는데 마지막 판매(정정 반영)가 오늘 − N일보다 이전. 임시값, 인터뷰 후 재검토 (CLAUDE.md §10)
 DEAD_STOCK_DAYS = 60
@@ -139,16 +144,18 @@ def dead_stock(company_id: int, db: Session, today: date) -> dict:
             stock.c.stock > 0,  # 재고가 있어야 장기재고
             stock.c.first_day <= limit_day,  # 첫 입출고가 N일 이내인 신규 품목은 제외
             (last_sale.c.last_sale_date.is_(None)) | (last_sale.c.last_sale_date < limit_day),  # 판매가 없거나 N일 넘게 전
-        ).order_by(stock.c.stock.desc(), Product.id).limit(LIST_LIMIT)  # 재고 많은 순
-    ).all()
+        ).order_by(stock.c.stock.desc(), Product.id)  # 재고 많은 순
+    ).all()  # shortcut: 금액 합계가 전체 대상이어야 해서 자르지 않고 파이썬에서 20줄로 자른다. 품목이 수천 개로 늘면 합계만 SQL 로 옮긴다
     return {
         "days": DEAD_STOCK_DAYS,
-        "count": rows[0].total if rows else 0,  # 전체 건수 (화면에 보이는 줄 수와 다를 수 있다)
+        "count": len(rows),  # 전체 건수 (화면에 보이는 줄 수와 다를 수 있다)
         "items": [
             {"product_id": r.Product.id, "sku": r.Product.sku, "name": r.Product.name, "unit": r.Product.unit,
-             "current_stock": int(r.stock), "last_sale_date": r.last_sale_date}  # 판매가 없으면 None
-            for r in rows
+             "current_stock": int(r.stock), "last_sale_date": r.last_sale_date,  # 판매가 없으면 None
+             "stock_value": stock_value(int(r.stock), r.Product.unit_cost)}
+            for r in rows[:LIST_LIMIT]
         ],
+        "stock_value": value_totals([(int(r.stock), r.Product.unit_cost) for r in rows]),  # 전체 대상의 금액 합계
     }
 
 
@@ -158,19 +165,21 @@ def shortage_and_overstock(company_id: int, db: Session, today: date, rows: list
     장기재고와는 겹치지 않는다: 과잉은 최근 30일 판매가 있어야 하고, 장기재고는 60일 넘게 판매가 없어야 한다.
     rows 를 넘기면 그 계산 결과를 다시 쓴다(오늘 할 일과 같은 계산을 두 번 하지 않으려고).
     """
-    shortage, overstock = [], []  # 부족 품목, 과잉 품목
+    shortage, overstock, overstock_pairs = [], [], []  # 부족 품목, 과잉 품목, 과잉 품목의 (현재고, 단가)
     for product, _, stock, _, result in rows if rows is not None else calculate_for(company_id, db, today):  # 추천 목록과 같은 계산 하나
         base = {"product_id": product.id, "sku": product.sku, "name": product.name, "unit": product.unit, "current_stock": stock}
         if stock_status(result) == "SHORTAGE":  # 예) 가용재고 50 ≤ 재주문점 70
             shortage.append({**base, "available": result.available, "reorder_point": float(result.reorder_point),
                              "recommended_quantity": result.recommended_quantity})
         if is_overstock(stock, result):  # 예) 현재고 900 ≥ 10 × 90
-            overstock.append({**base, "avg_daily_sales": float(result.avg_daily_sales)})
+            overstock.append({**base, "avg_daily_sales": float(result.avg_daily_sales), "stock_value": stock_value(stock, product.unit_cost)})
+            overstock_pairs.append((stock, product.unit_cost))
     # 대시보드에 가장 오래 남을 품목을 보여 주도록 자르기 전에 전체 후보를 정렬한다.
     overstock.sort(key=lambda item: item["current_stock"] / item["avg_daily_sales"], reverse=True)
     return {
         "shortage": {"count": len(shortage), "items": shortage[:LIST_LIMIT]},  # 전체 건수와 앞 20줄
         "overstock": {"days": OVERSTOCK_DAYS, "count": len(overstock), "items": overstock[:LIST_LIMIT]},
+        "overstock_value": value_totals(overstock_pairs),  # 전체 과잉 품목의 금액 합계 (기존 overstock 칸 모양은 그대로)
     }
 
 
@@ -203,5 +212,6 @@ def get_dashboard(company_id: int, db: Session, today: date, role: str = "STAFF"
         "purchase_orders": orders,
         "month": month_movements(company_id, db, today),
         "dead_stock": dead_stock(company_id, db, today),
+        "stock_value": company_total(company_id, db),  # 현재 단가 기준 재고 금액 합계 + 단가 없음 품목 수
         "todo": todo_items(role, orders, rows),
     }

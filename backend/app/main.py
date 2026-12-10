@@ -13,6 +13,7 @@ from app.api import (  # 경로가 든 모듈들
     products,
     purchase_orders,
     receipt_imports,
+    receipt_schedule,
     recommendations,
     sales_analytics,
     sales_imports,
@@ -49,6 +50,7 @@ app.include_router(products.router, prefix="/api/v1")  # 품목
 app.include_router(movements.router, prefix="/api/v1")  # 입출고 등록
 app.include_router(stock.router, prefix="/api/v1")  # 재고 조회
 app.include_router(purchase_orders.router, prefix="/api/v1")  # 발주서 작성·수정·조회
+app.include_router(receipt_schedule.router, prefix="/api/v1")  # 입고 예정 일정 (#424)
 app.include_router(dashboard.router, prefix="/api/v1")  # 대시보드 요약
 app.include_router(recommendations.router, prefix="/api/v1")  # 발주 추천 조회
 app.include_router(sales_analytics.router, prefix="/api/v1")  # 판매 분석 (#357, 수량 집계)

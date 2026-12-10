@@ -26,6 +26,12 @@ class StockOut(BaseModel):
     status_reason: dict | None  # 판단 불가 이유 {code, message} (예: INSUFFICIENT_DATA, "데이터 부족"). 그 밖은 null
 
 
+class StockValueOut(StockOut):
+    """재고 목록 화면용: 줄마다 재고 금액이 붙는다. 기존 StockOut 응답(챗봇·슬랙이 읽는 모양)은 그대로 둔다."""
+
+    stock_value: int | None  # 재고 금액(원) = 현재고 × 현재 단가. 단가 없으면 null
+
+
 class StockTrendDay(BaseModel):
     day: date  # 서울 기준 입출고일
     closing_stock: int | None  # 첫 이력 전은 null, 첫 이력 뒤에는 변동 없는 날도 수량을 이어 간다

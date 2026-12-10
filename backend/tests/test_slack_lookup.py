@@ -54,7 +54,7 @@ def test_lookup_answers_with_blocks_and_no_buttons(client, world, shop, on, fake
     text = last_text(fake)
     assert "*재고 조회*" in text and "BOX 이름" in text and "ONE 이름" in text
     assert "웹에서 보기: https://scm.example.com/inventory" in text and slack_lookup.NO_PRICE in text
-    assert [b["type"] for b in fake.blocks[-1]] == ["section"]  # Block Kit, 버튼 없음
+    assert [b["type"] for b in fake.blocks[-1]] == ["section", "table", "section"]  # Block Kit(제목·표·맺음 글), 버튼 없음
     assert len(llm.calls) == 1 and llm.data() == {"question": QUESTION, "history": []}  # LLM 에는 질문 글만
 
 

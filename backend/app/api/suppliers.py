@@ -5,10 +5,12 @@ from typing import Annotated  # 타입에 부가 정보를 붙이는 도구
 from fastapi import APIRouter, Query  # 라우터, 쿼리 문자열 칸
 
 from app.auth.deps import CurrentUser  # 로그인 사용자 (#22)
+from app.clock import seoul_today  # 서울 기준 오늘
 from app.db import DB  # 요청마다 DB 세션
 from app.pagination import Page  # page·page_size
 from app.schemas.common import PathId  # 번호 칸 (DB 범위를 넘으면 422, #71)
 from app.schemas.suppliers import SupplierCreate, SupplierOut, SupplierUpdate  # 요청·응답 모양
+from app.services import supplier_performance as performance_service  # 실측 리드타임·납기 준수율
 from app.services import suppliers as suppliers_service  # 업무 규칙
 
 router = APIRouter(prefix="/suppliers")  # 이 파일의 경로는 모두 /suppliers 로 시작
@@ -38,6 +40,11 @@ def create_supplier(data: SupplierCreate, user: CurrentUser, db: DB) -> dict:
 @router.get("/{supplier_id}")  # 상세
 def get_supplier(supplier_id: PathId, user: CurrentUser, db: DB) -> dict:
     return {"data": out(suppliers_service.get_supplier(user.company_id, db, supplier_id))}  # 다른 회사 404
+
+
+@router.get("/{supplier_id}/performance")  # 실측 리드타임·납기 준수율 (내부 전용, 저장 안 함)
+def get_performance(supplier_id: PathId, user: CurrentUser, db: DB) -> dict:
+    return {"data": performance_service.supplier_performance(user.company_id, db, supplier_id, seoul_today())}  # 다른 회사 404
 
 
 @router.patch("/{supplier_id}")  # 수정·비활성·다시 활성

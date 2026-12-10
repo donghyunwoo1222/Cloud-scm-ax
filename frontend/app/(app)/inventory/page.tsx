@@ -25,6 +25,7 @@ import { movementOptions, Options, optionSummary, skuWithOptions } from "../../l
 type Stock = Options & {
   product_id: number; sku: string; name: string; unit: string; safety_stock: number; is_active: boolean; current_stock: number;
   reorder_point: number | null; // 서버의 판정 기준
+  stock_value: number | null; // 재고 금액(원, 현재 단가 기준). 단가가 없으면 null
   in_transit: number; // 발주 진행 중(발주함, 미입고) 수량
   status: "SHORTAGE" | "NORMAL" | "UNKNOWN" | null; // 부족·정상·판단 불가 (비활성 품목은 계산하지 않아 null)
   status_reason: { code: string; message: string } | null; // 판단 불가 이유 (예: 데이터 부족)
@@ -78,7 +79,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
   initialStatus: string; historyId: string; initialFrom: string; initialTo: string;
 }) {
   const [status, setStatus] = useState(initialStatus); // 고른 상태 ("" 이면 전체). 처음 값은 주소에서
-  const stock = useList<Stock>("/stock", { status, page_size: "10" }); // 상태·검색 결과를 한 쪽에 10품목씩 보여 준다
+  const stock = useList<Stock>("/stock", { status, page_size: "10", include_value: "true" }); // 상태·검색 결과를 한 쪽에 10품목씩 보여 준다
   const [searchText, setSearchText] = useState(""); // 검색창에 적는 값은 즉시 표시한다
   const { q: appliedSearch, search: searchStock } = stock; // 현재 요청의 검색어와 검색 함수를 가져온다
   const waitingForSearch = searchText.trim() !== appliedSearch; // 입력을 적용하기 전에는 이전 결과를 숨긴다
@@ -229,7 +230,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
       {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}
       <table style={S.table} className="card-table" role="table" aria-label="재고 현황">
         <thead role="rowgroup">
-          <tr style={S.headRow} role="row"><th role="columnheader">품목명</th><th role="columnheader">SKU</th><th role="columnheader" style={S.num}>현재고</th><th role="columnheader" style={S.num}>발주 진행 중</th><th role="columnheader" style={S.num}>안전재고</th><th role="columnheader">상태</th></tr>
+          <tr style={S.headRow} role="row"><th role="columnheader">품목명</th><th role="columnheader">SKU</th><th role="columnheader" style={S.num}>현재고</th><th role="columnheader" style={S.num}>발주 진행 중</th><th role="columnheader" style={S.num}>안전재고</th><th role="columnheader" style={S.num}>재고 금액</th><th role="columnheader">상태</th></tr>
         </thead>
         <tbody role="rowgroup">
           {stockReady && !stock.error && stock.rows.map((s) => { // 현재 검색의 결과만 표에 그린다
@@ -245,6 +246,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
               <td role="cell" className={styles.stockCell} data-label="현재고" style={S.num}><span className={`stock-${stockTone(s.status, s.current_stock)}`}>{s.current_stock} {s.unit}</span></td>
               <td role="cell" className={styles.transitCell} data-label="발주 진행 중" style={S.num}>{quantityLabel(s.in_transit, s.unit)}</td>
               <td role="cell" className={styles.safetyCell} data-label="안전재고" style={S.num}>{quantityLabel(s.safety_stock, s.unit)}</td>
+              <td role="cell" className={styles.valueCell} data-label="재고 금액" style={S.num}>{s.stock_value === null ? "단가 없음" : `${s.stock_value.toLocaleString()}원`}</td>
               <td role="cell" className={styles.statusCell}>
                 {/* 부족 = 가용재고(현재고 + 발주 진행 중) ≤ 재주문점. 이유는 표를 두껍게 하지 않게 말풍선으로 보인다. 비활성은 "-" */}
                 {s.status ? <Tip detail={s.status === "SHORTAGE" && s.reorder_point != null
@@ -261,6 +263,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
         </tbody>
       </table>
       </div>
+      <p style={S.hint}>재고 금액은 현재고 × 현재 단가 기준입니다(단가 이력은 저장하지 않습니다). 단가가 없는 품목은 단가 없음으로 표시합니다.</p>
       {/* 검색 결과가 비면 현재 검색어만 지우고 상태 필터는 유지할 수 있다. */}
       {stockReady && !stock.error && stock.meta?.total === 0 && (
         <div style={S.empty}>
