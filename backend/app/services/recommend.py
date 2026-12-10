@@ -5,8 +5,9 @@
 """
 
 import math  # 추천 수량을 올림(ceil)할 때 쓴다
+import statistics  # 안전재고 제안의 표준편차(pstdev)
 from dataclasses import dataclass  # 결과 묶음 모양
-from datetime import date  # 오늘·첫 입출고 날짜 타입
+from datetime import date, timedelta  # 오늘·첫 입출고 날짜 타입, 날짜 더하기
 from fractions import (
     Fraction,  # 정확한 분수 계산 (float 오차로 31 이 31.000000000000004 → 올림 32 가 되는 것을 막는다)
 )
@@ -125,6 +126,27 @@ def calculate_recommendation(
         reason += (f" 최소 주문량 {min_order_units}{label}를 적용해 {result.order_units}{label}{arrival}를 추천합니다."
                    f" 부족분보다 {result.arrival_quantity - quantity}{unit} 많습니다.")  # 예) 부족 120개 → 5박스(500개), 380개 많음
     return Recommendation(avg, available, reorder_point, quantity, reason, unit_factor, min_order_units)
+
+
+SAFETY_WINDOW_DAYS = 60  # 안전재고 제안: 오늘 포함 최근 60일 일별 순판매의 변동을 본다
+SAFETY_MIN_HISTORY_DAYS = 28  # 첫 입출고 후 28일 미만이면 변동을 믿기 어려워 제안하지 않는다
+SERVICE_LEVEL_Z = 1.65  # 서비스 수준 95%(정규분포에서 95% 지점이 평균 + 1.65 × 표준편차). 바꿀 곳은 여기 한 곳
+
+
+def suggest_safety_stock(today: date, first_movement_date: date | None, daily_sales: dict[date, int], lead_time: int) -> int | Excluded:
+    """안전재고 제안값 = ceil(1.65 × 일별 순판매 표준편차 × √리드타임). 제안만 하고 저장하지 않는다.
+
+    일별 순판매는 오늘 포함 60일(첫 입출고가 그보다 늦으면 그날부터)이고 판매 없는 날은 0. 표준편차는 모집단 기준(pstdev).
+    예) 매일 10개 → 편차 0 → 0. [0, 20] 반복 → 편차 10, 리드타임 4 → 1.65 × 10 × 2 = 33.
+    """
+    if first_movement_date is None or (today - first_movement_date).days < SAFETY_MIN_HISTORY_DAYS:
+        return Excluded("INSUFFICIENT_DATA", f"기록이 {SAFETY_MIN_HISTORY_DAYS}일이 안 돼 제안하지 않습니다")
+    start = max(today - timedelta(days=SAFETY_WINDOW_DAYS - 1), first_movement_date)  # 품목이 없던 날을 판매 0으로 세지 않는다
+    values = [daily_sales.get(start + timedelta(days=n), 0) for n in range((today - start).days + 1)]
+    if sum(values) <= 0:
+        return Excluded("NO_SALES_60D", f"최근 {SAFETY_WINDOW_DAYS}일 판매가 없어 제안하지 않습니다")
+    raw = SERVICE_LEVEL_Z * statistics.pstdev(values) * math.sqrt(lead_time)
+    return math.ceil(round(raw, 9))  # 소수 오차(33.000000001 → 34)를 막으려고 9자리에서 반올림한 뒤 올림
 
 
 def stock_status(result: Recommendation | Excluded) -> str:

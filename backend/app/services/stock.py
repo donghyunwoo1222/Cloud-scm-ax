@@ -122,8 +122,9 @@ def net_sales_by(company_id: int, db: Session, start: date, end: date, key, prod
         .group_by(InventoryMovement.reverses_movement_id).subquery()
     )
     net = func.sum(InventoryMovement.quantity - func.coalesce(corrected.c.qty, 0))  # SALE마다 (수량 − 정정)
-    return {k: int(qty) for k, qty in db.execute(
-        select(key, net)
+    keys = key if isinstance(key, tuple) else (key,)  # (품목, 날짜)처럼 여러 칸으로 묶으면 결과 키도 튜플 (안전재고 제안)
+    return {(tuple(row[:-1]) if len(keys) > 1 else row[0]): int(row[-1]) for row in db.execute(
+        select(*keys, net)
         .outerjoin(corrected, corrected.c.original_id == InventoryMovement.id)  # 정정을 원래 SALE 에 붙인다
         .where(
             InventoryMovement.company_id == company_id,  # 우리 회사만 (R1)
@@ -131,7 +132,7 @@ def net_sales_by(company_id: int, db: Session, start: date, end: date, key, prod
             InventoryMovement.movement_date >= start,  # 기간 시작부터
             InventoryMovement.movement_date <= end,  # 기간 끝까지
             *only,
-        ).group_by(key)
+        ).group_by(*keys)
     ).all()}
 
 

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation"; // 대시보드에서 선택�
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react"; // 주소를 읽는 화면과 추천 상태
 
 import { ApiError, api } from "../../lib/api"; // 공통 API 호출 함수·오류 종류
+import { useConfirmedPost } from "../../lib/confirmed-post"; // 409 CONFIRM_REQUIRED 면 확인창 뒤 다시 보낸다
 import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { Options, skuWithOptions } from "../../lib/options"; // 품목 옵션 요약
 import { boxLimit, MAX_ORDER_QUANTITY, PO_LABELS, PoItem, PurchaseOrder, quantityLabel, unitConversion } from "../../lib/po"; // 발주서와 발주단위 환산 표시
@@ -26,6 +27,8 @@ type Item = {
   recommended_order_units: number; // 서버가 발주단위·최소 주문량까지 올린 발주단위 수 (#187, #194)
   min_order_units: number | null; moq_applied: boolean; // 최소 주문량과 그 때문에 늘어났는지 (#194)
   approved: Approved | null; // 승인됨(주문 전) 발주서 요약. 추천 수량에는 반영되지 않는다 (#251)
+  safety_stock_suggestion: number | null; safety_stock_note: string | null; // 안전재고 제안(계산값)과 제안하지 않은 이유 (hints=true)
+  pending_quantity: number; pending_covers: boolean; // 작성 중 + 승인됨 수량, 그걸 더하면 재주문점을 넘는지 (hints=true)
 };
 type Approved = { quantity: number; po_count: number; purchase_order_id: number; po_number: string }; // 승인됨 발주서 합계와 대표 발주서
 type Excluded = Options & {
@@ -78,11 +81,12 @@ function Recommendations({ productId }: { productId: number | null }) {
   const sending = useRef(false); // 상태값은 다음 화면 갱신 뒤에야 바뀌어 더블클릭을 못 막으므로 즉시 바뀌는 ref 로 한 번 더 막는다
   const [result, setResult] = useState<Created[]>([]); // 마지막으로 성공한 초안들
   const [error, setError] = useState<unknown>(null); // 초안 만들기 오류
+  const post = useConfirmedPost(); // 승인된 발주에 이미 있는 품목이면 한 번 확인받는다
 
   const load = useCallback(async () => {
     setLoadError(null); // 다시 시도하면 오류 문장을 지운다
     try {
-      const rec = await api<{ items: Item[]; excluded: Excluded[] }>("/recommendations"); // 추천은 요청할 때 서버가 계산한다 (초안 여부도 품목마다 함께 온다)
+      const rec = await api<{ items: Item[]; excluded: Excluded[] }>("/recommendations?hints=true"); // 추천은 요청할 때 서버가 계산한다 (초안 여부도 품목마다 함께 온다)
       const map: Record<number, Draft> = {}; // 품목 id → 작성 중 발주서
       for (const i of rec.items) { // 서버가 준 draft 를 화면이 쓰던 모양으로 옮긴다
         if (i.draft) map[i.product_id] = {
@@ -139,7 +143,8 @@ function Recommendations({ productId }: { productId: number | null }) {
       }),
     };
     try {
-      const orders = await api<Created[]>("/recommendations/drafts", { method: "POST", body });
+      const orders = await post<Created[]>("/recommendations/drafts", body, Object.fromEntries(selected.map((i) => [i.product_id, i.product_name])));
+      if (orders === null) return; // 확인창에서 취소: 아무것도 만들지 않았다 (체크·수량 유지)
       setError(null);
       setResult(orders); // 만든(또는 추가한) 발주서 링크를 보여 준다
       await load(); // 방금 넣은 품목이 "초안 작성 중" 으로 바뀌게 다시 불러온다
@@ -248,6 +253,8 @@ function Recommendations({ productId }: { productId: number | null }) {
                         {cover <= i.lead_time_days ? <StatusBadge kind="danger">품절 위험</StatusBadge> : <StatusBadge kind="info">발주 필요</StatusBadge>}
                         {draft && <span style={S.sub}>초안 작성 중 ({linkDraft ? <Link href={"/purchase-orders/" + draft.id}>{draft.po_number}</Link> : draft.po_number})</span>}
                         <ApprovedNote approved={i.approved} unit={i.unit} />{/* 이미 승인한 수량을 또 발주하지 않게 알린다 */}
+                        {i.pending_covers && <span role="note" style={{ ...S.sub, whiteSpace: "normal" }}><strong>중복 주의</strong> 승인·작성 중 발주 {quantityLabel(i.pending_quantity, i.unit)}를 더하면 충분합니다. 새로 만들기 전에 확인하세요.
+                          {" "}<Link href={"/purchase-orders/" + (i.approved ?? i.draft)!.purchase_order_id}>{(i.approved ?? i.draft)!.po_number} 열기</Link></span>}
                       </td>
                       <td role="cell" className={`${styles.numericColumn} ${styles.availCell}`} data-label="가용재고" style={{ ...S.num, ...S.key, ...cell }}>{quantityLabel(i.available, i.unit)}</td>{/* 서버의 가용재고 */}
                       <td role="cell" className={`${styles.numericColumn} ${styles.reorderCell}`} data-label="재주문점" style={{ ...S.num, ...S.key, ...cell }}>{fmt(i.reorder_point)}{i.unit}</td>{/* 서버의 재주문점 */}
@@ -289,6 +296,7 @@ function Recommendations({ productId }: { productId: number | null }) {
                           </dl>
                           <p className={styles.evidenceReason}>가용 {quantityLabel(i.available, i.unit)} ≤ 재주문점 {fmt(i.reorder_point)}{i.unit}</p>
                           <p className={styles.evidenceReason}>{i.reason}</p>{/* 서버의 전체 이유를 그대로 보여 준다 */}
+                          <SafetyNote item={i} />
                         </div>
                       </td>
                     </tr>
@@ -338,6 +346,18 @@ function Recommendations({ productId }: { productId: number | null }) {
         </div>
       )}
     </section>
+  );
+}
+
+// 안전재고 제안: 설정값(가정)과 계산값이 다를 때만 보이고, 제안하지 않았으면 이유를 보인다. 저장은 품목 화면에서 사람이 한다
+function SafetyNote({ item: i }: { item: Item }) {
+  if (i.safety_stock_suggestion == null) return i.safety_stock_note ? <p style={S.hint}>안전재고 제안 없음: {i.safety_stock_note}</p> : null;
+  if (i.safety_stock_suggestion === i.safety_stock) return null;
+  return (
+    <p className={styles.evidenceReason}>
+      현재 안전재고 {quantityLabel(i.safety_stock, i.unit)}(설정값) / 제안 {quantityLabel(i.safety_stock_suggestion, i.unit)}(계산값, 최근 60일 변동 기준) · <Link href="/products">품목에서 수정</Link>
+      <span style={{ ...S.sub, whiteSpace: "normal" }}>평균이 아니라 하루하루 판매가 들쭉날쭉한 정도로 계산합니다. 판매가 고르면 작게, 들쭉날쭉하면 크게 나옵니다(서비스 수준 95%).</span>
+    </p>
   );
 }
 
