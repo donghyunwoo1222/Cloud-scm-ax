@@ -14,7 +14,7 @@ export default function Page() {
         <section className="receipt-choice" style={S.card}>
           <h2>발주 입고</h2>
           <p className="receipt-desc">발주서와 도착한 품목과 수량을 대조합니다.</p>
-          <p style={{ marginTop: "var(--space-sm)" }}><Link href="/purchase-orders?status=ORDERED" style={S.linkButton}>입고 대기 발주 보기</Link></p>
+          <p style={{ marginTop: "var(--space-sm)" }}><Link href="/purchase-orders?status=ORDERED" style={S.linkButton}>입고 대기 발주 보기</Link> <Link href="/receipts/schedule" style={S.linkButtonGhost}>입고 예정 일정</Link></p>
         </section>
         <section className="receipt-choice receipt-direct-card" style={S.card}>
           <h2>직접 입고</h2>
