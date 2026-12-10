@@ -19,6 +19,7 @@ from app.api import (  # 경로가 든 모듈들
     slack_events,
     slack_link,
     stock,
+    stock_counts,
     supplier_reply,
     suppliers,
     users,
@@ -55,6 +56,7 @@ app.include_router(sales_imports.router, prefix="/api/v1")  # 판매 가져오�
 app.include_router(receipt_imports.router, prefix="/api/v1")  # 품목·입고 가져오기 (CSV·엑셀)
 app.include_router(product_imports.router, prefix="/api/v1")  # 품목 마스터 가져오기 (신규·수정, #189)
 app.include_router(import_templates.router, prefix="/api/v1")  # 가져오기 템플릿 내려받기 (#189)
+app.include_router(stock_counts.router, prefix="/api/v1")  # 재고 실사 일괄 조정 (#420)
 app.include_router(slack_link.router, prefix="/api/v1")  # 슬랙 연결 코드 발급·해제 (#197)
 app.include_router(slack_events.router, prefix="/api/v1")  # 슬랙 Events API 받는 문 (#197, 로그인 대신 서명 검증)
 app.include_router(internal_notify.router, prefix="/api/v1")  # 외부 예약이 부르는 슬랙 알림 (#314, 로그인 대신 공유 토큰)
