@@ -330,7 +330,7 @@ def confirm(db: Session, company_id: int, user_id: int, token: str, today: date,
             raise _Changed
         results = create_drafts(company_id, db, user_id, today, DraftCreate(items=[  # created_by = 누른 사람. 잠금·추천 재계산은 여기서
             DraftItemIn(product_id=pid, box_quantity=units) if boxes[pid] is not None else DraftItemIn(product_id=pid, quantity=units)
-            for pid, (units, _) in lines.items()]))
+            for pid, (units, _) in lines.items()], confirm_warnings=True))  # [확인] 버튼이 이미 사람의 확인이다. 승인됨 겹침은 아래 skip_approved 가 따로 본다
         orders = [order for order, _ in results]
         made = db.execute(select(PurchaseOrderItem).where(
             PurchaseOrderItem.company_id == company_id, PurchaseOrderItem.purchase_order_id.in_([o.id for o in orders]),

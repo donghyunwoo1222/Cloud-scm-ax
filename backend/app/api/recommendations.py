@@ -13,8 +13,9 @@ router = APIRouter(prefix="/recommendations")  # 이 파일의 경로는 모두 
 
 
 @router.get("")  # 추천 목록 (요청이 올 때 계산, 저장하지 않음)
-def list_recommendations(user: CurrentUser, db: ReadDB) -> dict:  # 현재고·진행 중 수량을 같은 시점에서 읽는다
-    return {"data": recommendation_service.list_recommendations(user.company_id, db, seoul_today())}  # 회사는 토큰에서, 오늘은 서울 기준 한 번
+def list_recommendations(user: CurrentUser, db: ReadDB, hints: bool = False) -> dict:  # 현재고·진행 중 수량을 같은 시점에서 읽는다
+    # hints=true: 안전재고 제안·중복 발주 경고 칸을 더한다(추천 화면). 기본은 기존 응답 모양 그대로
+    return {"data": recommendation_service.list_recommendations(user.company_id, db, seoul_today(), hints)}  # 회사는 토큰에서, 오늘은 서울 기준 한 번
 
 
 @router.post("/drafts", status_code=201)  # 추천으로 초안 만들기 (공급업체별 DRAFT 1장, 기존 초안이 있으면 품목 추가)

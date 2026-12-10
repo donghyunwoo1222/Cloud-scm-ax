@@ -35,8 +35,10 @@ from app.services.purchase_orders import (
     received_quantities,  # 발주 줄별 누적 입고량 (입고 − 입고 정정)
 )
 from app.services.recommend import (  # 추천 계산 순수 함수와 결과 모양 (#38)
+    SAFETY_WINDOW_DAYS,  # 안전재고 제안: 최근 60일
     Excluded,
     calculate_recommendation,
+    suggest_safety_stock,  # 안전재고 제안 순수 함수
 )
 from app.services.stock import (
     net_sales,  # 품목별 최근 30일 순판매 (큰 수량 경고와 같은 숫자를 쓰려고 stock 에 둔다, #190)
@@ -144,8 +146,30 @@ def approved_by_product(company_id: int, db: Session) -> dict[int, dict]:
     return out
 
 
-def list_recommendations(company_id: int, db: Session, today: date) -> dict:
-    """GET /recommendations 응답 본문: items(추천)와 excluded(계산하지 않은 품목). 활성 품목만, 최신 품목 먼저. 저장하지 않는다."""
+def recommendation_hints(company_id: int, db: Session, today: date, rows: list[dict]) -> None:
+    """추천 줄에 안전재고 제안과 중복 발주 경고를 덧붙인다(hints=true 일 때만, 쿼리 2번 추가). 추천 공식·목록은 바꾸지 않는다.
+
+    pending_covers: 작성 중 + 승인됨 수량을 더하면 재주문점을 넘는다(가용재고 + 대기 > 재주문점). 예) 가용 50 + 승인 56 = 106 > 70 → true.
+    """
+    first_days = {pid: first for pid, (_, first) in stock_and_first_day(company_id, db).items()}  # 품목 id → 첫 입출고 날짜
+    daily: dict[int, dict] = defaultdict(dict)  # 품목 id → {날짜: 순판매}
+    for (pid, day), qty in net_sales_by(company_id, db, today - timedelta(days=SAFETY_WINDOW_DAYS - 1), today,
+                                         (InventoryMovement.product_id, InventoryMovement.movement_date)).items():
+        daily[pid][day] = qty
+    for row in rows:
+        suggestion = suggest_safety_stock(today, first_days.get(row["product_id"]), daily[row["product_id"]], row["lead_time_days"])
+        row["safety_stock_suggestion"] = None if isinstance(suggestion, Excluded) else suggestion  # 계산값 (설정값 safety_stock 과 구분)
+        row["safety_stock_note"] = suggestion.message if isinstance(suggestion, Excluded) else None  # 제안하지 않은 이유
+        # shortcut: 작성 중은 drafts_by_product 가 고른 한 장의 수량만 센다(같은 품목 초안 두 장은 드물다). 필요하면 합계로 바꾼다
+        pending = (row["draft"] or {}).get("quantity", 0) + (row["approved"] or {}).get("quantity", 0)
+        row["pending_quantity"] = pending
+        row["pending_covers"] = pending > 0 and row["available"] + pending > row["reorder_point"]
+
+
+def list_recommendations(company_id: int, db: Session, today: date, hints: bool = False) -> dict:
+    """GET /recommendations 응답 본문: items(추천)와 excluded(계산하지 않은 품목). 활성 품목만, 최신 품목 먼저. 저장하지 않는다.
+
+    hints=True 면 추천 줄에 안전재고 제안·중복 발주 경고 칸을 더한다(화면용. 슬랙·챗봇은 기존 모양 그대로)."""
     items, excluded = [], []  # 추천 목록, 제외 목록
     drafts = drafts_by_product(company_id, db)  # 품목별 작성 중 발주서 (없으면 draft: null)
     approved = approved_by_product(company_id, db)  # 품목별 승인됨 발주서 (없으면 approved: null, #251)
@@ -180,6 +204,8 @@ def list_recommendations(company_id: int, db: Session, today: date) -> dict:
                 "draft": drafts.get(product.id),  # 이 품목이 든 작성 중 발주서 (없으면 null, #184)
                 "approved": approved.get(product.id),  # 승인됨(주문 전) 발주서 요약. 추천 수량에는 반영하지 않는다 (없으면 null, #251)
             })
+    if hints and items:
+        recommendation_hints(company_id, db, today, items)
     return {"items": items, "excluded": excluded}
 
 
@@ -214,6 +240,14 @@ def create_drafts(company_id: int, db: Session, user_id: int, today: date, data:
         raise AppError(409, "NOT_RECOMMENDED",
                        f"지금은 추천 대상이 아닌 품목이 있습니다({', '.join(n['sku'] for n in not_recommended)}). 추천 목록을 새로 불러오세요.",
                        not_recommended)
+    approved = approved_by_product(company_id, db)  # 이미 승인한(주문 전) 품목은 한 번 확인받는다. 막지는 않는다
+    warnings = [{"code": "APPROVED_PO_EXISTS", "product_id": p.id, "sku": p.sku, "quantity": approved[p.id]["quantity"],
+                 "purchase_order_id": approved[p.id]["purchase_order_id"], "po_number": approved[p.id]["po_number"]}
+                for p, _, _, _, _ in rows if p.id in approved]
+    if warnings and not data.confirm_warnings:  # 아직 아무것도 쓰지 않았다
+        sentences = " ".join(f"{w['sku']}: 승인된 발주({w['po_number']})에 이미 {w['quantity']:,}개가 있습니다." for w in warnings)
+        raise AppError(409, "CONFIRM_REQUIRED", f"확인이 필요합니다. {sentences} 그래도 초안을 만들려면 확인 후 다시 보내 주세요.",
+                       {"warnings": warnings})
 
     by_supplier = defaultdict(list)  # 공급업체 id → [(품목, 계산 결과, 환산한 발주 칸)]
     suppliers = {}  # 공급업체 id → 공급업체
