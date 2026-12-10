@@ -1,6 +1,6 @@
 /* 재고 현황 카드(#380): 품목명 | 상태 / SKU / 현재고 · 발주 진행 중 · 안전재고. 공통 규칙은 globals.css 의 .card-table */
 @media (max-width: 729px) {
-  .stockRow { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "name name status" "sku sku sku" "stock transit safety"; }
+  .stockRow { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "name name status" "sku sku sku" "stock transit safety" "value value value"; }
   .stockRow:has(button[aria-expanded="true"]) { box-shadow: inset 3px 0 0 var(--color-primary); } /* 열린 품목의 파란 세로줄은 카드 전체에 */
   .nameCell { grid-area: name; font-weight: 600; }
   .nameCell button { min-height: 44px; text-align: left; } /* 이름을 누르면 이력이 열리므로 터치 영역 44px */
@@ -8,5 +8,6 @@
   .stockCell { grid-area: stock; font-weight: 700; }
   .transitCell { grid-area: transit; }
   .safetyCell { grid-area: safety; }
+  .valueCell { grid-area: value; }
   .statusCell { grid-area: status; }
 }

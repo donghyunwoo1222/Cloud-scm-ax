@@ -11,6 +11,7 @@ import styles from "./page.module.css"; // 오늘 할 일·재고 점검 모양
 
 // GET /api/v1/dashboard 응답 (backend/app/services/dashboard.py)
 type UnitTotals = Record<string, number>; // 단위별 합계
+type ValueTotal = { total: number; missing_cost_count: number }; // 금액 합계(원)와 단가 없는 품목 수
 
 type Dashboard = {
   purchase_orders: {
@@ -18,7 +19,9 @@ type Dashboard = {
     due_today?: number; overdue?: number; // 이전 API 응답에는 납기별 건수가 없을 수 있다
   };
   month: { month_start: string; month_end: string; in_count: number; out_count: number }; // 이번 달 입고·출고 기록 건수
-  dead_stock: { days: number; count: number; items: DeadItem[] }; // 장기재고 (기준 일수, 전체 건수, 화면에 보일 줄)
+  stock_value?: ValueTotal; // 활성 품목 재고 금액 합계 (현재 단가 기준, 이전 응답에는 없을 수 있다)
+  overstock_value?: ValueTotal; // 과잉재고 전체의 금액 합계
+  dead_stock: { days: number; count: number; items: DeadItem[]; stock_value?: ValueTotal }; // 장기재고 (기준 일수, 전체 건수, 화면에 보일 줄)
   shortage: { count: number; items: ShortItem[] }; // 부족 품목 (전체 건수, 화면에 보일 20줄)
   overstock: { days: number; count: number; items: OverItem[] }; // 과잉재고 (기준 일수 90, 전체 건수, 20줄)
   todo?: { type: string; count: number; href: string }[]; // 오늘 할 일 (서버가 순서·역할·0건 숨김을 정해 보낸다, 이전 응답에는 없을 수 있다)
@@ -33,11 +36,11 @@ const TODO_TEXT: Record<string, [(n: string) => string, string]> = {
   unknown_stock: [(n) => `판단 불가 품목 ${n}개 확인하기`, "재고 현황 열기"],
 };
 type ShortItem = { product_id: number; sku: string; name: string; unit: string; current_stock: number; available: number; reorder_point: number; recommended_quantity: number };
-type OverItem = { product_id: number; sku: string; name: string; unit: string; current_stock: number; avg_daily_sales: number };
+type OverItem = { product_id: number; sku: string; name: string; unit: string; current_stock: number; avg_daily_sales: number; stock_value?: number | null };
 
 // 소수는 첫째 자리까지, 정수는 그대로 (추천 화면과 같은 방식, 예: 3.1666 → "3.2", 70 → "70")
 const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
-type DeadItem = { product_id: number; sku: string; name: string; unit: string; current_stock: number; last_sale_date: string | null };
+type DeadItem = { product_id: number; sku: string; name: string; unit: string; current_stock: number; last_sale_date: string | null; stock_value?: number | null };
 
 // 재주문점이 0이면 퍼센트를 만들 수 없어 수량만 보여 준다.
 const stockRatio = (item: ShortItem) => item.reorder_point > 0 ? item.available / item.reorder_point : null;
@@ -82,6 +85,8 @@ export default function Page() {
     Number(b.current_stock === 0) - Number(a.current_stock === 0) || (stockRatio(a) ?? 1) - (stockRatio(b) ?? 1)
   ).slice(0, SHORTAGE_PREVIEW_LIMIT);
   const won = (n: number) => n.toLocaleString(); // 천 단위 쉼표 (예: 1497 → "1,497")
+  const money = (n: number | null | undefined) => (n == null ? "단가 없음" : `${won(n)}원`); // 재고 금액 한 줄
+  const missingNote = (v?: ValueTotal) => (v && v.missing_cost_count > 0 ? ` (단가 없음 ${won(v.missing_cost_count)}개 제외)` : ""); // 합계에서 뺀 품목 안내
   const [first, ...rest] = data.todo ?? []; // 서버 순서의 1번이 "먼저 할 일", 나머지는 2번부터 (이전 응답에 todo 가 없으면 빈 목록)
   const todoText = (t: { type: string; count: number }) => TODO_TEXT[t.type] ?? [(n: string) => `${t.type} ${n}건`, "열기"]; // 모르는 종류도 깨지지 않게
   const today = seoulToday();
@@ -206,6 +211,14 @@ export default function Page() {
 
       <p className={styles.orderLink}><Link href="/purchase-orders">발주 목록 전체 보기</Link></p>
 
+      {data.stock_value && (
+        <section style={S.sectionCard}>
+          <h2>재고 금액 합계</h2>
+          <p><strong>{won(data.stock_value.total)}원</strong></p>
+          <p style={S.hint}>현재 단가 기준 · 활성 품목의 현재고 × 단가{missingNote(data.stock_value)}</p>
+        </section>
+      )}
+
       <section style={S.sectionCard}>
         <h2>재고 점검</h2>
         {over.count === 0 && dead.count === 0 ? <p style={S.hint}>현재 기준으로 점검할 재고가 없습니다.</p> : (
@@ -213,13 +226,13 @@ export default function Page() {
             <div className={styles.reviewGrid} id="stock-review-list">
               {over.count > 0 && <section>
                 <h3>과잉재고 <span>{won(over.count)}품목</span></h3>
-                <p style={S.hint}>최근 30일 판매 속도 기준 {over.days}일치 이상</p>
+                <p style={S.hint}>최근 30일 판매 속도 기준 {over.days}일치 이상{data.overstock_value && ` · 합계 ${won(data.overstock_value.total)}원${missingNote(data.overstock_value)}`}</p>
                 <ul className={styles.reviewList}>
                   {overItems.map((item) => {
                     const days = item.current_stock / item.avg_daily_sales;
                     return <li key={item.product_id}>
                       <Link href={`/inventory?product_id=${item.product_id}#movement-history`}>{item.name} <span style={S.sub}>{item.sku}</span></Link>
-                      <p>현재고 {won(item.current_stock)}{item.unit} · <strong>약 {won(Math.round(days))}일치</strong></p>
+                      <p>현재고 {won(item.current_stock)}{item.unit} · <strong>약 {won(Math.round(days))}일치</strong> · {money(item.stock_value)}</p>
                       <div className={styles.coverageBar} aria-hidden="true">
                         <span style={{ width: `${days / overScale * 100}%` }} />
                         <i style={{ left: `${over.days / overScale * 100}%` }} />
@@ -231,13 +244,13 @@ export default function Page() {
               </section>}
               {dead.count > 0 && <section>
                 <h3>장기재고 <span>{won(dead.count)}품목</span></h3>
-                <p style={S.hint}>판매가 {dead.days}일 넘게 없는 재고 · 신규 품목 제외</p>
+                <p style={S.hint}>판매가 {dead.days}일 넘게 없는 재고 · 신규 품목 제외{dead.stock_value && ` · 합계 ${won(dead.stock_value.total)}원${missingNote(dead.stock_value)}`}</p>
                 <ul className={styles.reviewList}>
                   {deadItems.map((item) => <li key={item.product_id}>
                     <Link href={`/inventory?product_id=${item.product_id}#movement-history`}>{item.name} <span style={S.sub}>{item.sku}</span></Link>
                     <p>현재고 {won(item.current_stock)}{item.unit} · <strong>{item.last_sale_date
                       ? `마지막 판매 ${won(Math.round((Date.parse(today) - Date.parse(item.last_sale_date)) / 86_400_000))}일 전`
-                      : "판매 기록 없음"}</strong></p>
+                      : "판매 기록 없음"}</strong> · {money(item.stock_value)}</p>
                   </li>)}
                 </ul>
                 {dead.count > deadItems.length && <p style={S.hint}>재고가 많은 {deadItems.length}품목 표시</p>}

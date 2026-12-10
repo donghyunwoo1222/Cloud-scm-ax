@@ -198,7 +198,7 @@ def user_names(company_id: int, db: Session, ids: set) -> dict[int, str]:
 
 
 STOCK_HEADERS = ["SKU", "품목명", "현재고", "단위", "안전재고", "발주 진행 중 수량", "재주문점", "상태", "판단 불가 이유",
-                 "색상", "사이즈", "규격", "그룹 코드", "활성"]
+                 "색상", "사이즈", "규격", "그룹 코드", "활성", "재고 금액(원) 현재 단가 기준"]
 STATUS_LABELS = {"SHORTAGE": "부족", "NORMAL": "정상", "UNKNOWN": "판단 불가"}  # 비활성 품목은 상태 없음(빈칸)
 
 
@@ -211,13 +211,13 @@ def stock(
 
     def fetch(page: PageParams):
         return inventory_status.list_stock(company_id, db, today, page, include_inactive, status,
-                                           q=q, group_code=group_code, cache=cache)
+                                           q=q, group_code=group_code, with_value=True, cache=cache)
 
     def to_rows(batch: list) -> list[list]:
         return [[r["sku"], r["name"], r["current_stock"], r["unit"], r["safety_stock"], r["in_transit"],
                  None if r["reorder_point"] is None else round(r["reorder_point"], 1),
                  STATUS_LABELS.get(r["status"]), r["status_reason"]["message"] if r["status_reason"] else None,
-                 r["color"], r["size"], r["spec"], r["group_code"], "활성" if r["is_active"] else "비활성"] for r in batch]
+                 r["color"], r["size"], r["spec"], r["group_code"], "활성" if r["is_active"] else "비활성", r["stock_value"]] for r in batch]  # 단가 없으면 빈칸
 
     return export(user, "stock", fmt, STOCK_HEADERS, fetch, to_rows)
 

@@ -9,7 +9,7 @@ from app.clock import seoul_today  # 서울 기준 오늘 (추천 계산 기준�
 from app.db import ReadDB  # 한 시점으로 읽는 조회 세션 (상태 계산이 여러 번 나눠 읽는다, #84)
 from app.pagination import Page  # page·page_size
 from app.schemas.common import PathId  # 번호 칸 (DB 범위를 넘으면 422, #71)
-from app.schemas.stock import Status, StockOut  # 상태 값, 응답 모양
+from app.schemas.stock import Status, StockOut, StockValueOut  # 상태 값, 응답 모양
 from app.services import (  # 현재고 상태와 이력 기반 재고 추이, 목록 내보내기 (#191)
     export,
     inventory_status,
@@ -28,11 +28,12 @@ def list_stock(
     status: Annotated[Status | None, Query()] = None,  # 상태로 거르기 (SHORTAGE·NORMAL·UNKNOWN, 그 밖은 422)
     q: Annotated[str | None, Query(max_length=100)] = None,  # 품목 목록과 같은 검색어 상한을 적용한다
     group_code: Annotated[str | None, Query(max_length=50)] = None,  # 그룹 코드 정확 일치
+    include_value: Annotated[bool, Query()] = False,  # true 면 줄마다 재고 금액(stock_value, 현재 단가 기준)을 붙인다. 화면이 보낸다
 ) -> dict:
     rows, meta = inventory_status.list_stock(  # 회사는 토큰에서 읽고 검색어와 상태를 함께 전달한다
-        user.company_id, db, seoul_today(), page, include_inactive, status, q=q, group_code=group_code,  # 기존 조회 세션을 그대로 쓴다
+        user.company_id, db, seoul_today(), page, include_inactive, status, q=q, group_code=group_code, with_value=include_value,  # 기존 조회 세션을 그대로 쓴다
     )
-    return {"data": [StockOut(**r).model_dump(mode="json") for r in rows], "meta": meta}
+    return {"data": [(StockValueOut if include_value else StockOut)(**r).model_dump(mode="json") for r in rows], "meta": meta}
 
 
 @router.get("/export")  # 내보내기 (#191). /{product_id} 보다 먼저 선언해야 "export" 를 번호로 읽지 않는다
