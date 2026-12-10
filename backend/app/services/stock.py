@@ -250,7 +250,7 @@ def register_movement(
     return movement, after
 
 
-BULK_TYPES = OUT_TYPES | {"RECEIPT"}  # 한 번에 쓸 수 있는 유형: 방향이 하나로 정해지는 것만 (조정·정정은 각자 규칙이 있어 register_movement 로)
+BULK_TYPES = OUT_TYPES | {"RECEIPT"}  # 한 번에 쓸 수 있는 유형: 방향이 하나로 정해지는 것만 (정정은 각자 규칙이 있어 register_movement 로). 조정은 사유를 줄 때만 (재고 실사 #420)
 
 
 def register_movements(
@@ -261,6 +261,7 @@ def register_movements(
     movement_type: str,
     rows: list[dict],
     sales_channel: str | None = None,
+    reason: str | None = None,
 ) -> None:
     """같은 유형의 이력 여러 줄을 한 번에 쓴다 (#211). register_movement 를 줄마다 부른 것과 결과가 같다.
 
@@ -269,15 +270,21 @@ def register_movements(
     ② 모든 줄을 INSERT 한 번으로 저장 ③ 저장 뒤 품목별 재고를 한 번에 다시 읽어 0 미만이면 409 (저장은 요청과 함께 취소)
     ③이 끝에 한 번이어도 되는 이유: 한 호출 안의 줄은 방향이 모두 같아 재고가 한쪽으로만 움직인다.
     예) 재고 10, 판매 6·4 → 4, 0. 마지막이 0 이상이면 중간도 모두 0 이상이라 줄마다 검사한 것과 판정이 같다.
+    조정(ADJUSTMENT, 재고 실사 #420)은 줄마다 direction(IN/OUT)을 넣고 사유(reason)가 필수다. 늘림·줄임이 섞이므로
+    "품목당 한 줄"만 받는다: 한 품목의 재고는 한 번만 움직여 끝 검사 한 번이 줄마다 검사와 같다.
     commit 은 하지 않는다 (register_movement 와 같다).
     """
-    if movement_type not in BULK_TYPES:
+    if movement_type not in BULK_TYPES and not (movement_type == "ADJUSTMENT" and reason):  # 사유 없는 조정은 받지 않는다
         raise AppError(422, "VALIDATION_ERROR", "한 번에 쓸 수 없는 이력 유형입니다.", [{"field": "movement_type", "reason": "invalid"}])
     if any(type(r["quantity"]) is not int or r["quantity"] < 1 for r in rows):  # bool·실수도 막는다
         raise AppError(422, "VALIDATION_ERROR", "수량은 1 이상의 정수여야 합니다.", [{"field": "quantity", "reason": "invalid"}])
+    if movement_type == "ADJUSTMENT" and (
+        any(r.get("direction") not in ("IN", "OUT") for r in rows) or len({r["product_id"] for r in rows}) != len(rows)
+    ):
+        raise AppError(422, "VALIDATION_ERROR", "조정은 품목당 한 줄과 방향(IN/OUT)이 필요합니다.", [{"field": "rows", "reason": "invalid"}])
     if not rows:
         return
-    direction = "OUT" if movement_type in OUT_TYPES else "IN"
+    direction = "OUT" if movement_type in OUT_TYPES else "IN"  # 조정은 줄마다 direction 을 쓴다
     product_ids = {r["product_id"] for r in rows}
     locked = db.execute(  # ① 회사 조건을 건 채 번호순 잠금: 다른 회사 품목은 결과에 나오지 않는다
         select(Product.id).where(Product.company_id == company_id, Product.id.in_(product_ids))
@@ -287,8 +294,8 @@ def register_movements(
         raise AppError(404, "NOT_FOUND", NOT_FOUND_MESSAGE, [{"field": "product_id", "reason": "not_found"}])
     db.execute(insert(InventoryMovement), [  # ② 추가만 한다 (이력은 고치거나 지우지 않는다)
         {"company_id": company_id, "product_id": r["product_id"], "created_by": user_id, "movement_type": movement_type,
-         "direction": direction, "quantity": r["quantity"], "movement_date": r["movement_date"],
-         "sales_channel": sales_channel, "external_ref": r.get("external_ref")}
+         "direction": r.get("direction", direction), "quantity": r["quantity"], "movement_date": r["movement_date"],
+         "sales_channel": sales_channel, "reason": reason, "external_ref": r.get("external_ref")}
         for r in rows
     ])
     after = dict(db.execute(  # ③ 저장 뒤 재고 (품목 잠금 아래라 다른 요청은 끼어들지 못한다)
@@ -301,7 +308,8 @@ def register_movements(
         pid = short[0]
         requested = sum(r["quantity"] for r in rows if r["product_id"] == pid)
         stock = after[pid] + requested  # 저장 전 재고 (OUT 만 음수가 될 수 있다)
-        raise AppError(409, "INSUFFICIENT_STOCK", f"현재고 {stock}개보다 많이 출고할 수 없습니다.",
+        verb = "출고할" if movement_type in OUT_TYPES else "줄일"  # register_movement 와 같은 문장
+        raise AppError(409, "INSUFFICIENT_STOCK", f"현재고 {stock}개보다 많이 {verb} 수 없습니다.",
                        {"current_stock": stock, "requested": requested, "product_id": pid})
 
 

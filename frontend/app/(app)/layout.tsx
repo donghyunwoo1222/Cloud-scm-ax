@@ -25,6 +25,7 @@ const MENU = [
     { href: "/products", label: "품목", icon: "M20.6 13.4l-7.2 7.2a2 2 0 01-2.8 0L3 13V3h10l7.6 7.6a2 2 0 010 2.8zM7.5 7.5h.01" },
     { href: "/receipts", label: "입고 등록", icon: "M12 3v12M7 10l5 5 5-5M5 21h14" },
     { href: "/shipments", label: "출고 등록", icon: "M12 21V9M7 14l5-5 5 5M5 3h14" },
+    { href: "/stock-count", label: "재고 실사", icon: "M9 3h6v4H9zM9 5H6a2 2 0 00-2 2v13a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-3M8 13l2 2 4-4" }, // 실사표로 차이 품목만 한 번에 조정 (#420)
     { href: "/imports", label: "가져오기", also: ["/sales-import", "/product-import", "/receipt-import"], icon: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" }, // 판매·품목·품목·입고 가져오기를 한 화면(허브)으로 묶음. also: 허브에서 이동한 화면에서도 현재 메뉴로 표시 (#379)
   ] },
   { title: "구매 업무", links: [ // 발주 흐름: 추천 → 발주서 → 거래처
