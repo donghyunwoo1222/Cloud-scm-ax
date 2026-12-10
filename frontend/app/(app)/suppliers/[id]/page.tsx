@@ -18,15 +18,20 @@ import { S } from "../../../lib/styles"; // 화면 공통 스타일
 // GET /api/v1/suppliers/{id} 중 이 화면이 쓰는 칸
 type Supplier = { id: number; name: string; lead_time_days: number; contact_name: string | null; phone: string | null; email: string | null; payment_terms: string | null; default_currency: string; default_freight_terms: string | null; default_special_terms: string | null; is_active: boolean };
 
+// GET /api/v1/suppliers/{id}/performance: 설정값(가정)과 실측값(측정)을 따로 준다
+type Performance = { setting_lead_time_days: number; window_days: number; sample_count: number; measured_lead_time_median: number | null; insufficient_data: boolean; on_time_rate: number | null; on_time_count: number; due_count: number; no_due_count: number; suggestion: string | null };
+
 // 공급업체 상세 화면 (주소 /suppliers/번호): 업체 정보 + 발주 이력(약속 납기·단가·실제 입고일)
 function Detail() {
   const { id } = useParams<{ id: string }>(); // 주소의 공급업체 번호
   const [supplier, setSupplier] = useState<Supplier | null>(null); // 불러온 업체
   const [error, setError] = useState<unknown>(null); // 불러오기 오류
+  const [perf, setPerf] = useState<Performance | null>(null); // 실측 리드타임·납기 준수율 (못 불러와도 화면은 그대로)
   const list = useList<PurchaseOrder>("/purchase-orders", { supplier_id: id }); // 이 업체의 발주서만 (20개씩, 최신순)
 
   useEffect(() => {
     api<Supplier>(`/suppliers/${id}`).then(setSupplier).catch(setError); // 서버에서 업체 한 건
+    api<Performance>(`/suppliers/${id}/performance`).then(setPerf).catch(() => setPerf(null));
   }, [id]);
 
   // 비활성·다시 활성은 목록 표가 아니라 이 상세 화면에서만 한다 (잘못 누르기 어렵게)
@@ -67,6 +72,18 @@ function Detail() {
           <div><dt>기본 특약</dt><dd>{supplier.default_special_terms ?? "-"}</dd></div>
           <div><dt>상태</dt><dd>{supplier.is_active ? <StatusBadge kind="ok">활성</StatusBadge> : <StatusBadge kind="unknown">비활성</StatusBadge>}</dd></div>
         </dl>
+      )}
+
+      {perf && (
+        <>
+          <h2 style={S.sectionTitle}>실측 리드타임·납기 준수 (최근 {perf.window_days}일)</h2>
+          <dl className="info-strip">
+            <div><dt>설정 리드타임 (가정)</dt><dd>{perf.setting_lead_time_days}일</dd></div>
+            <div><dt>실측 리드타임 (중앙값)</dt><dd>{perf.insufficient_data ? `자료 부족 (${perf.sample_count}건, 3건 이상 필요)` : `${perf.measured_lead_time_median}일 (${perf.sample_count}건)`}</dd></div>
+            <div><dt>납기 준수율</dt><dd>{perf.on_time_rate === null ? "자료 없음" : `${Math.round(perf.on_time_rate * 100)}% (${perf.on_time_count}/${perf.due_count}건)`}{perf.no_due_count > 0 && ` · 납기 없는 발주 ${perf.no_due_count}건 제외`}</dd></div>
+          </dl>
+          {perf.suggestion && <p style={S.hint}>{perf.suggestion} <Link href={`/suppliers?edit=${id}`}>수정하러 가기</Link></p>}
+        </>
       )}
 
       <h2 style={S.sectionTitle}>발주 이력</h2>
