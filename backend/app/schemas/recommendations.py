@@ -38,3 +38,4 @@ class DraftCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")  # 모르는 칸은 422
 
     items: Annotated[list[DraftItemIn], Field(min_length=1, max_length=MAX_DRAFT_ITEMS)]  # 1~1000개 (서버 보호용, 초과는 422, #184)
+    confirm_warnings: bool = False  # 409 CONFIRM_REQUIRED(승인된 발주에 이미 있는 품목)를 사용자가 확인했으면 true 로 다시 보낸다
