@@ -30,10 +30,10 @@ class FailFor(FakeSlackClient):
         super().__init__()
         self.bad = bad
 
-    def post_message(self, channel, text, thread_ts=None):
+    def post_message(self, channel, text, thread_ts=None, blocks=None):  # blocks: 아침 추천도 표 블록을 넘긴다
         if channel == self.bad:
             raise SlackApiError("x", {"ok": False, "error": "channel_not_found"})
-        super().post_message(channel, text, thread_ts)
+        super().post_message(channel, text, thread_ts, blocks)
 
 
 @pytest.fixture

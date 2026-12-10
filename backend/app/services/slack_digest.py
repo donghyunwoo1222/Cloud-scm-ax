@@ -21,7 +21,12 @@ from app.db import (  # 추천 읽기(한 시점)·키 잡기 전용 세션 (테
     SessionLocal,
 )
 from app.models import SlackLink, User  # 슬랙 연결, 사용자(활성 여부)
-from app.services import idempotency, slack_client, slack_link  # 중복 막기, 보내기, 켜짐 여부
+from app.services import (  # 중복 막기, 보내기, 켜짐 여부, 표 블록
+    idempotency,
+    slack_client,
+    slack_link,
+    slack_table,
+)
 from app.services.products import product_label  # 품목 표시(옵션 포함)
 from app.services.recommendations import list_recommendations  # 웹 추천 화면과 같은 계산
 
@@ -39,12 +44,12 @@ def _escape(value: str) -> str:
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _quantity(item: dict) -> str:
-    """발주단위가 따로 있으면 '3 BOX(300개)', 없으면 '160개'."""
+def _quantity(item: dict, esc=_escape) -> str:
+    """발주단위가 따로 있으면 '3 BOX(300개)', 없으면 '160개'. esc: 글은 이스케이프, 표 칸(raw_text)은 str 그대로."""
     unit, arrival = item["unit"], item["recommended_arrival_quantity"]
     if item["unit_factor"] > 1:
-        return f"{item['recommended_order_units']:,} {_escape(item['order_unit'])}({arrival:,}{_escape(unit)})"
-    return f"{arrival:,}{_escape(unit)}"  # 환산 1이면 발주단위 수 = 도착 수량 (최소 주문량 반영)
+        return f"{item['recommended_order_units']:,} {esc(item['order_unit'])}({arrival:,}{esc(unit)})"
+    return f"{arrival:,}{esc(unit)}"  # 환산 1이면 발주단위 수 = 도착 수량 (최소 주문량 반영)
 
 
 def _line(n: int, item: dict) -> str:  # n: 줄 번호(1부터). 답장의 "1번"이 가리키는 번호와 같은 순서다
@@ -63,13 +68,34 @@ def build_message(items: list[dict], day: date, base_url: str) -> str:
     url = base_url.rstrip("/") + WEB_PATH if base_url.startswith("https://") else None  # https 주소일 때만 링크
     lines = [f"☀️ 오늘의 발주 추천 ({day.month}월 {day.day}일)", f"발주를 검토할 품목이 {len(items):,}개 있어요.", ""]
     lines += [_line(n, item) for n, item in enumerate(items[:MAX_LINES], 1)]  # 웹 목록 순서(최신 품목 먼저) 그대로
-    rest = len(items) - MAX_LINES
-    if rest > 0:
-        lines.append(f"외 {rest:,}개는 웹에서 확인해 주세요: {url}" if url else f"외 {rest:,}개는 {NO_LINK}에서 확인해 주세요.")
-    else:
-        lines.append(f"자세한 이유: {url}" if url else f"자세한 이유는 {NO_LINK}에서 볼 수 있어요.")
-    lines.append(REPLY_HINT)  # 번호는 답장하는 시점의 목록 기준이라, 만들기 전에 요약에서 품목 이름을 다시 확인한다
+    lines.append(_footer(len(items) - MAX_LINES, url))
     return "\n".join(lines)
+
+
+def _footer(rest: int, url: str | None) -> str:
+    """맺음 글: 못 보인 품목 수('외 N개') 또는 자세한 이유 안내 + 답장 안내. 글 목록과 표 메시지가 함께 쓴다."""
+    if rest > 0:
+        more = f"외 {rest:,}개는 웹에서 확인해 주세요: {url}" if url else f"외 {rest:,}개는 {NO_LINK}에서 확인해 주세요."
+    else:
+        more = f"자세한 이유: {url}" if url else f"자세한 이유는 {NO_LINK}에서 볼 수 있어요."
+    return f"{more}\n{REPLY_HINT}"  # 번호는 답장하는 시점의 목록 기준이라, 만들기 전에 요약에서 품목 이름을 다시 확인한다
+
+
+def build_table_blocks(items: list[dict], day: date, base_url: str) -> list[dict]:
+    """같은 추천 목록을 표 블록으로: 머리 글 + 표(상위 TABLE_ROWS 행) + 맺음 글. 번호 칸은 답장의 '1번'과 같은 순서다. 순수 함수."""
+    url = base_url.rstrip("/") + WEB_PATH if base_url.startswith("https://") else None
+    rows = []
+    for n, item in enumerate(items[:slack_table.TABLE_ROWS], 1):
+        label = product_label(item["product_name"], item["product_sku"], item["color"], item["size"], item["spec"])
+        note = []  # 비고: 이미 담았거나 승인된 수량 (글 목록의 꼬리 문구와 같은 뜻)
+        if item["draft"]:
+            note.append(f"작성 중 {item['draft']['po_number']}")
+        if item.get("approved"):
+            note.append(f"승인됨 {item['approved']['quantity']:,}{item['unit']}")
+        rows.append([n, label, _quantity(item, esc=str), f"{item['available']:,}{item['unit']}", " · ".join(note)])
+    intro = f"☀️ 오늘의 발주 추천 ({day.month}월 {day.day}일)\n발주를 검토할 품목이 {len(items):,}개 있어요."
+    return slack_table.table_message(intro, ["번호", "품목", "추천 수량", "쓸 수 있는 재고", "비고"], rows,
+                                     _footer(len(items) - slack_table.TABLE_ROWS, url))
 
 
 def _targets() -> dict[int, list[tuple[int, str]]]:
@@ -94,17 +120,20 @@ def _outcome(code: str, company_id: int, user_id: int | None = None, items: int 
 
 
 def _send_one(company_id: int, user_id: int, slack_user_id: str, text: str, day: date, count: int, endpoint: str = ENDPOINT,
-              blocks: list[dict] | None = None) -> str:
+              blocks: list[dict] | None = None, table: list[dict] | None = None) -> str:
     """한 사람에게 한 통(endpoint: 알림 종류별 키 이름, 기본은 아침 추천, #314). 이 사람만의 세션·트랜잭션: 키 잡기 → 보내기 → 확정(실패면 취소). 사유 코드를 돌려준다.
-    blocks: 승인 대기 알림의 [승인] 버튼(#314). 없으면 글만 보낸다."""
+    table: 표 블록 메시지. 있으면 먼저 이것으로 보내고, 슬랙이 거절하면 blocks(승인 버튼이 든 글 목록, 없으면 글만)로 한 번 더 보낸다.
+    blocks: 표를 못 쓸 때의 대체 블록 = 승인 대기 알림의 [승인] 버튼(#314). 둘 다 없으면 글만 보낸다."""
     with SessionLocal() as db:
         if not idempotency.claim(db, company_id, endpoint, f"{day.isoformat()}:{user_id}"):  # 같은 날 이미 보냄 (동시 실행이면 앞의 확정을 기다린 뒤 False)
             db.rollback()
             _outcome("ALREADY_SENT", company_id, user_id)
             return "ALREADY_SENT"
         try:
-            extra = {"blocks": blocks} if blocks else {}  # 버튼이 있을 때만 블록을 함께 보낸다
-            slack_client.get_client().post_message(slack_user_id, text, **extra)  # 사용자 id 를 채널로 주면 봇과의 DM 으로 간다. 타임아웃 5초(slack_client)
+            client = slack_client.get_client()
+            # 블록이 있을 때만 blocks 를 함께 보낸다. 사용자 id 를 채널로 주면 봇과의 DM 으로 간다. 타임아웃 5초(slack_client)
+            slack_table.send_with_fallback(
+                lambda b: client.post_message(slack_user_id, text, **({"blocks": b} if b else {})), table, blocks)
         except SlackApiError as exc:
             db.rollback()  # 키도 취소: 다시 실행하면 이 사람에게만 다시 보낸다
             _outcome("SEND_FAILED", company_id, user_id, error=exc.response.get("error"))
@@ -137,10 +166,11 @@ def send_digests(today: date) -> dict[str, int]:
             _outcome("NO_ITEMS", company_id)
             counts["NO_ITEMS"] = counts.get("NO_ITEMS", 0) + len(people)
             continue
-        text = build_message(items, today, settings.app_base_url)
+        text = build_message(items, today, settings.app_base_url)  # 알림 문구이자 표 실패 때의 대체 글
+        table = build_table_blocks(items, today, settings.app_base_url)
         for user_id, slack_user_id in people:
             try:
-                code = _send_one(company_id, user_id, slack_user_id, text, today, len(items))
+                code = _send_one(company_id, user_id, slack_user_id, text, today, len(items), table=table)
             except Exception as exc:  # noqa: BLE001  키 잡기 중 DB 오류 등
                 _outcome("ERROR", company_id, user_id, error=type(exc).__name__)
                 code = "ERROR"

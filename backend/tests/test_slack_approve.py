@@ -106,8 +106,9 @@ def all_text(fake) -> str:
 def test_admin_gets_approve_button_with_confirm(draft, fake):
     notify()
     assert [ch for ch, _, _ in fake.sent] == [ADMIN]  # 담당자에게는 승인 대기 알림(버튼)이 가지 않는다
-    section, actions = fake.blocks[0]
-    assert section["type"] == "section" and draft.po_number in section["text"]["text"]
+    section, table, footer, actions = fake.blocks[0]  # 표 메시지: 머리 글 · 표 · 맺음 글 · 버튼 (글 목록 대체본은 section · actions)
+    assert section["type"] == "section" and table["type"] == "table" and footer["type"] == "section"
+    assert draft.po_number in [c["text"] for row in table["rows"] for c in row]  # 발주번호는 표 칸에
     (button,) = actions["elements"]
     assert button["action_id"] == slack_approve.APPROVE_ID and button["value"] == draft.po_number  # value 는 발주번호뿐
     assert "정말 승인할까요? 승인 뒤에는 웹에서 발주합니다." in button["confirm"]["text"]["text"]
