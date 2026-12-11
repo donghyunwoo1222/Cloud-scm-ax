@@ -24,6 +24,10 @@ from app.services.export import (  # 서울 시각 글자, 사용자 id → 이�
 )
 from app.services.po_money import CURRENCIES  # 통화별 소수 자릿수
 from app.services.po_states import ACTION_STATES  # 문서를 만들 수 있는 상태 (#260)
+from app.services.products import (  # 옵션 요약·품목 표기 (슬랙·챗봇과 같은 모양)
+    option_text,
+    product_label,
+)
 from app.services.tenant import get_owned  # 회사 조건이 붙은 조회
 
 DIGITS = "영일이삼사오육칠팔구"  # 숫자 → 한글
@@ -40,6 +44,11 @@ FREIGHT_LABELS = {  # 운송비 조건 코드 → 공급업체 문서에 쓰는 
     "INCLUDED": "단가에 포함", "BILLED": "운임 청구", "COLLECT": "착불", "EXW": "EXW", "FOB": "FOB", "CIF": "CIF", "DDP": "DDP",
 }
 FONT_DIR = Path(__file__).resolve().parents[1] / "fonts"  # 한글 폰트(나눔고딕, OFL). 도커 이미지에 한글 폰트가 없어 저장소에 넣었다
+
+
+def line_label(line: dict) -> str:
+    """문서 한 줄의 품목 표기. 예) "기본 티셔츠 · 검정 / M (TS-BK-M)", 옵션이 없으면 "기본 티셔츠 (TS-BK-M)"."""
+    return product_label(line["product_name"], line["product_sku"], line.get("options"))  # options 는 이미 합친 글자라 한 칸으로 넘긴다
 
 
 def vat_of(supply_total: int) -> int:
@@ -149,6 +158,7 @@ def build_document(company_id: int, db: Session, order_id: int) -> dict:
         lines.append({
             "no": number,
             "product_name": item["product_name"], "product_sku": item["product_sku"],
+            "options": option_text(item["color"], item["size"], item["spec"]),  # 공개: 같은 상품의 색·사이즈 구분 (예: 검정 / M)
             "unit": item["order_unit"] if boxed else item["unit"],  # 발주 당시 발주단위 이름 (예: 박스, PACK)
             "quantity": item["box_quantity"] if boxed else item["quantity"],
             "unit_price": fx_str(price) if fx else item["box_unit_price"] if boxed else item["unit_price"],
@@ -218,7 +228,7 @@ def build_xlsx(doc: dict) -> bytes:
         cell.alignment = Alignment(horizontal="center")
     for line in doc["lines"]:
         num = Decimal if fx else int  # 외화는 Decimal 로 넣어 숫자 칸이 되게 (float 오차 없음)
-        ws.append([line["no"], txt(f"{line['product_name']} ({line['product_sku']})"), txt(line["unit"]), line["quantity"],
+        ws.append([line["no"], txt(line_label(line)), txt(line["unit"]), line["quantity"],
                    num(line["unit_price"]), num(line["amount"]), txt(line["note"])])
     totals = ((("합계 (부가세 제외)", Decimal(doc["total"])),) if fx else
               (("공급가액 합계", doc["supply_total"]), ("부가세 (10%)", doc["vat"]), ("합계", doc["total"])))
@@ -349,7 +359,7 @@ def render_pdf(doc: dict, tall: bool | None = None) -> FPDF:
         cur = f" ({doc['currency']})" if fx else ""  # 외화 표는 열 머리에 통화를 적는다
         t.row(["No.", "품목명 (SKU)", "단위", "수량", f"단가{cur}", f"공급가액{cur}", "비고"])
         for line in doc["lines"]:
-            values = (str(line["no"]), f"{line['product_name']} ({line['product_sku']})", line["unit"],
+            values = (str(line["no"]), line_label(line), line["unit"],
                       f"{line['quantity']:,}", money_text(doc, line["unit_price"]), money_text(doc, line["amount"]), line["note"])
             row = t.row()
             for value, align in zip(values, aligns, strict=True):

@@ -36,7 +36,7 @@ ALLOWED_KEYS = {
     "po_number", "status", "order_date",
     "supplier", "supplier.name", "supplier.contact_name", "supplier.phone", "supplier.email",
     "buyer", "buyer.name", "buyer.business_number", "buyer.representative", "buyer.phone", "buyer.address", "buyer.author_name",
-    "lines", "lines[].no", "lines[].product_name", "lines[].product_sku", "lines[].unit", "lines[].quantity",
+    "lines", "lines[].no", "lines[].product_name", "lines[].product_sku", "lines[].options", "lines[].unit", "lines[].quantity",
     "lines[].unit_price", "lines[].amount", "lines[].note",
     "currency", "freight_terms", "special_terms",
     "supply_total", "vat", "total", "total_korean", "due_date", "delivery_address", "payment_terms", "memo",

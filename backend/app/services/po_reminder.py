@@ -33,6 +33,7 @@ from app.services import (
 )
 from app.services.po_change_log import text_of  # 날짜 → 글자
 from app.services.po_states import ACTION_STATES, STATUS_NAMES  # 독촉할 수 있는 상태, 상태 이름
+from app.services.products import product_label  # 품목 표기 (옵션 포함)
 from app.services.tenant import get_owned  # 회사 분리 (다른 회사 404)
 
 FAILED_TAIL = "발주서는 바뀌지 않았습니다."  # 실패 문장의 끝 (발주서 메일은 "승인됨 상태 그대로")
@@ -70,7 +71,7 @@ def reminder_facts(company_id: int, db: Session, order: PurchaseOrder, sender: U
             continue
         per_box = i["units_per_box"]  # 박스 발주 줄이면 1박스의 낱개 수
         lines.append({
-            "label": f"{i['product_name']} ({i['product_sku']})",  # 발주서 메일과 같은 품목 표기
+            "label": product_label(i["product_name"], i["product_sku"], i["color"], i["size"], i["spec"]),  # 발주서 메일과 같은 품목 표기 (옵션 포함)
             "remaining": remaining,
             "unit": i["unit"],
             # 박스로 나누어떨어질 때만 박스 수를 함께 적는다. 예) 30개 남음, 1박스=10개 → 3 / 35개 → None

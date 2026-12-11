@@ -28,7 +28,7 @@
 | `buyer.phone` | 〃 | ○ | ○ | ○ | ○ (머리 표 발주처) | 공개 | |
 | `buyer.address` | 〃 | ○ | ○ | ○ | ○ (머리 표 발주처) | 공개 | |
 | `buyer.author_name` | `build_document` ← 작성자 이름 | ○ | ○ | ○ | ○ (머리 표 작성자, "답장하시면 ○○ 담당자에게") | 공개 (확정) | 담당자가 보이고 Reply-To 와 같은 사람이어야 공급업체가 누구에게 연락할지 안다 |
-| `lines[]` (no·product_name·product_sku·unit·quantity·unit_price·amount·note) | `build_document` ← `po_service.build_out` 에서 칸을 골라 씀 | ○ | ○ | ○ | ○ | 공개 | note 는 박스 환산(예: 1박스=10개). 외화 발주서는 단가·금액이 외화(통화 자릿수 글자, 원화 환산은 줄에 없음) |
+| `lines[]` (no·product_name·product_sku·options·unit·quantity·unit_price·amount·note) | `build_document` ← `po_service.build_out` 에서 칸을 골라 씀 | ○ | ○ | ○ | ○ | 공개 | options 는 색상·사이즈·규격 요약(예: 검정 / M, 없으면 null). 같은 이름의 옵션별 SKU 를 공급업체가 구분하게 한다. note 는 박스 환산(예: 1박스=10개). 외화 발주서는 단가·금액이 외화(통화 자릿수 글자, 원화 환산은 줄에 없음) |
 | `currency` | `build_document` ← 발주서 통화 | ○ (외화 표 열 머리·합계) | ○ | ○ | ○ | 공개 | #267 PR 3. KRW 는 표시 없이 기존 그대로 |
 | `freight_terms` | 〃 (운송비 조건 코드 → 글자 `FREIGHT_LABELS`) | ○ (발주 조건 "운송조건") | ○ | ○ | ○ | 공개 | 값이 있을 때만 줄이 생긴다(없으면 원화 출력이 이전과 글자까지 같다). 운송비 **금액**은 내부 전용 |
 | `special_terms` | 〃 | ○ (발주 조건 "특약") | ○ | ○ | ○ | 공개 | 값이 있을 때만 줄이 생긴다 |
@@ -99,7 +99,7 @@
 | `supplier_name`·`contact_name` | 받는 공급업체 상호·담당자 이름 — 앞머리 | 공개 |
 | `po_number`·`order_date` | 발주번호·발주일(1절과 같은 계산) | 공개 |
 | `due_date`·`supplier_due_date` | 약속 납기·회신 납기(없으면 줄 없음). 제목의 납기는 회신이 있으면 회신 | 공개 (5절과 같다) |
-| `lines[]` | 남은 수량이 있는 줄만: `label`(품목명 (SKU), 발주서 메일과 같은 표기), `remaining`·`unit`(재고 단위 남은 수량), `boxes`(박스 발주 줄이고 남은 수량이 박스로 나누어떨어질 때만 (박스 수, 발주 단위)). 예) "40개 (= 8박스)", "37개" | 공개 |
+| `lines[]` | 남은 수량이 있는 줄만: `label`(품목명 · 옵션 (SKU), 옵션이 없으면 품목명 (SKU). 발주서 메일과 같은 표기), `remaining`·`unit`(재고 단위 남은 수량), `boxes`(박스 발주 줄이고 남은 수량이 박스로 나누어떨어질 때만 (박스 수, 발주 단위)). 예) "40개 (= 8박스)", "37개" | 공개 |
 | `sender_name` | 보내는 사용자 이름 — "이 메일에 답장하시면 ○○ 담당자에게" | 공개 (1절 `author_name` 과 같은 이유) |
 
 - **넣지 않는 것**: 단가·금액·합계, 메모·지불조건·납품장소, 승인자·도장, 추천 사유, 내부 id, `emailed_*`, 발송 이력, 변경 이력, 첨부(PDF·엑셀). 보내는 사용자 이메일은 머리글 Reply-To 에만 쓴다(3절과 같은 결정).
