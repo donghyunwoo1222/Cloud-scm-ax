@@ -52,6 +52,28 @@ function focusInView(target: HTMLElement | null, block: ScrollLogicalPosition) {
   target.focus({ preventScroll: true }); // 스크롤 위치를 유지하면서 키보드 포커스도 옮긴다
 }
 
+// 그룹(같은 상품의 옵션별 SKU) 합계 한 줄. 예) "그룹 TS-BASIC · 옵션 6개 · 현재고 합계 120개 · 발주 진행 중 40개 · 재고 금액 600,000원"
+// 재고 단위가 서로 다르면(개·박스 섞임) 수량은 더하지 않는다. 쪽이 나뉠 만큼 많으면(100개 초과) 합계도 생략한다
+function GroupSummary({ group, rows, total }: { group: string; rows: Stock[] | null; total: number | null }) {
+  const units = new Set(rows?.map((r) => r.unit));
+  const whole = rows !== null && total !== null && rows.length === total; // 그룹 전체가 이 쪽에 다 있는지
+  const sum = (pick: (r: Stock) => number) => (rows ?? []).reduce((acc, r) => acc + pick(r), 0);
+  const unit = [...units][0] ?? "";
+  const priced = (rows ?? []).filter((r) => r.stock_value !== null);
+  const parts = whole && rows!.length > 0 ? [
+    `옵션 ${rows!.length}개`,
+    ...(units.size === 1 ? [`현재고 합계 ${quantityLabel(sum((r) => r.current_stock), unit)}`, `발주 진행 중 ${quantityLabel(sum((r) => r.in_transit), unit)}`] : []),
+    ...(priced.length > 0 ? [`재고 금액 ${priced.reduce((a, r) => a + r.stock_value!, 0).toLocaleString()}원${priced.length < rows!.length ? "(단가 없는 옵션 제외)" : ""}`] : []),
+  ] : [];
+  return (
+    <p role="status" style={{ ...S.hint, display: "flex", gap: "var(--space-sm)", flexWrap: "wrap", alignItems: "center" }}>
+      <strong>그룹 {group}</strong>
+      {parts.map((p) => <span key={p}>· {p}</span>)}
+      <Link href="/inventory">그룹 해제</Link>
+    </p>
+  );
+}
+
 // 재고 현황 화면 (주소 /inventory): 품목별 현재고 + 입출고 이력(필터·정정)
 // 주소의 ?status= 는 화면이 열릴 때 알 수 있어 Suspense 로 감싼다 (Next.js 가 빌드 때 미리 그리는 동안 기다릴 자리)
 export default function Page() {
@@ -71,15 +93,17 @@ function Inventory() {
   const historyId = params.get("product_id") ?? "";
   const from = params.get("date_from") ?? "";
   const to = params.get("date_to") ?? "";
-  return <InventoryBody key={JSON.stringify([initial, historyId, from, to])}
-    initialStatus={initial} historyId={historyId} initialFrom={from} initialTo={to} />;
+  const group = (params.get("group") ?? "").trim().toUpperCase().slice(0, 50); // 품목 화면의 그룹 코드 링크 (예: /inventory?group=TS-BASIC)
+  return <InventoryBody key={JSON.stringify([initial, historyId, from, to, group])}
+    initialStatus={initial} historyId={historyId} initialFrom={from} initialTo={to} group={group} />;
 }
 
-function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
-  initialStatus: string; historyId: string; initialFrom: string; initialTo: string;
+function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group }: {
+  initialStatus: string; historyId: string; initialFrom: string; initialTo: string; group: string;
 }) {
   const [status, setStatus] = useState(initialStatus); // 고른 상태 ("" 이면 전체). 처음 값은 주소에서
-  const stock = useList<Stock>("/stock", { status, page_size: "10", include_value: "true" }); // 상태·검색 결과를 한 쪽에 10품목씩 보여 준다
+  // 상태·검색 결과를 한 쪽에 10품목씩. 그룹을 고르면 같은 상품의 옵션을 한 화면에 모아 보도록 100개까지
+  const stock = useList<Stock>("/stock", { status, page_size: group ? "100" : "10", include_value: "true", group_code: group });
   const [searchText, setSearchText] = useState(""); // 검색창에 적는 값은 즉시 표시한다
   const { q: appliedSearch, search: searchStock } = stock; // 현재 요청의 검색어와 검색 함수를 가져온다
   const waitingForSearch = searchText.trim() !== appliedSearch; // 입력을 적용하기 전에는 이전 결과를 숨긴다
@@ -225,6 +249,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo }: {
             {Object.entries(STATUS_LABEL).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
         )} />
+      {group && <GroupSummary group={group} rows={stockReady && !stock.error ? stock.rows : null} total={stock.meta?.total ?? null} />}
       {stockReady && <ErrorText error={stock.error} />}{/* 현재 조건에서 난 오류만 보여준다. */}
       <div className="table-box">
       {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}

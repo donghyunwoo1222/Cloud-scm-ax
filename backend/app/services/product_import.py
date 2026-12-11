@@ -17,6 +17,7 @@ from app.schemas.product_import import ProductImportOptions, ProductRow  # 열 �
 from app.services.products import (  # 품목 등록·수정과 같은 규칙
     check_box_settings,
     check_default_supplier,
+    option_key,
     order_unit_for,
 )
 from app.services.receipt_import import _int_or_text  # 정수 글자 → 정수 (쉼표 허용)
@@ -68,6 +69,7 @@ NEW_REQUIRED = ("name", "unit", "unit_cost")  # 신규 품목에 값이 꼭 있�
 PROBLEM_MESSAGES = {
     "MISSING_SKU": "SKU 가 비어 있거나 50자를 넘습니다.",
     "DUPLICATE_SKU_IN_FILE": "파일 안에서 SKU 가 앞의 행과 겹칩니다.",
+    "DUPLICATE_OPTION": "같은 그룹에 색상·사이즈·규격이 같은 활성 품목이 있습니다(파일 안 또는 등록된 품목).",
     "BOX_SETTINGS_INCOMPLETE": "환산계수와 발주단위 단가는 함께 있어야 하고, 발주단위 이름은 환산계수가 있을 때만 쓸 수 있습니다.",
 }
 
@@ -107,7 +109,7 @@ def _final_order_unit(values: dict, product: Product | None) -> str | None:
 def analyze(company_id: int, db: Session, rows: list[list[str]], opts: ProductImportOptions) -> dict:
     """행들을 검사해 신규·수정·변경 없음·문제를 가른다. DB 는 읽기만 한다.
 
-    판단 순서(행 하나당 첫 사유 하나): SKU 비었음 → 파일 안 SKU 중복 → 칸 값 검사 → (신규) 필수 칸 → 박스 설정 규칙
+    판단 순서(행 하나당 첫 사유 하나): SKU 비었음 → 파일 안 SKU 중복 → 칸 값 검사 → (신규) 필수 칸 → 박스 설정 규칙 → 같은 그룹 옵션 겹침
     """
     skus = {_get(r, opts.product_col).upper() for r in rows} - {""}
     existing = {p.sku: p for p in db.scalars(  # 우리 회사 품목만 (다른 회사 SKU 는 없는 것으로 보여 신규가 된다)
@@ -118,6 +120,11 @@ def analyze(company_id: int, db: Session, rows: list[list[str]], opts: ProductIm
     updates: list[dict] = []
     unchanged = 0
     seen: set[str] = set()
+    # 옵션 겹침 검사용: 파일에 없는 활성 품목의 옵션 키 → SKU. 파일에 있는 품목은 파일 값(합친 값)으로 따로 센다
+    taken = {option_key(g, c, sz, sp): sku for sku, g, c, sz, sp in db.execute(
+        select(Product.sku, Product.group_code, Product.color, Product.size, Product.spec).where(
+            Product.company_id == company_id, Product.is_active.is_(True), Product.group_code.is_not(None))
+    ) if sku not in skus}
 
     def problem(row_no: int, reason: str, message: str | None = None, sku: str | None = None) -> None:
         problems.append({"row": row_no, "reason": reason, "message": message or PROBLEM_MESSAGES[reason], "sku": sku})
@@ -145,6 +152,14 @@ def analyze(company_id: int, db: Session, rows: list[list[str]], opts: ProductIm
         except AppError:
             problem(row_no, "BOX_SETTINGS_INCOMPLETE", sku=sku)
             continue
+        final = {f: values.get(f, getattr(product, f) if product else None) for f in ("group_code", "color", "size", "spec")}
+        key = option_key(**final) if product is None or product.is_active else None  # 비활성 품목은 겹침을 따지지 않는다
+        if key is not None:
+            option_changed = product is None or any(values.get(f, getattr(product, f)) != getattr(product, f) for f in final)
+            if key in taken and option_changed:  # 이미 있던 겹침(옵션을 안 바꾼 행)은 막지 않고, 새로 생기는 겹침만 막는다
+                problem(row_no, "DUPLICATE_OPTION", f"그룹 {key[0]}에 옵션이 같은 품목({taken[key]})이 있습니다.", sku)
+                continue
+            taken.setdefault(key, sku)
         if product is None:
             new_products.append({
                 "row": row_no, "sku": sku, "safety_stock": 0, "units_per_box": None, "box_unit_cost": None,

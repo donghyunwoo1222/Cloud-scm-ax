@@ -28,7 +28,10 @@ export type Product = {
 };
 
 // 품목 상세 모달 (보기만). ESC·바깥 클릭·닫기 버튼으로 닫히고, "수정"은 모달을 닫은 뒤 화면의 수정 폼을 연다
-export function ProductDetail({ product: p, onClose, onEdit }: { product: Product; onClose: () => void; onEdit: (p: Product) => void }) {
+export function ProductDetail({ product: p, onClose, onEdit, onAddOption }: {
+  product: Product; onClose: () => void; onEdit: (p: Product) => void;
+  onAddOption?: (p: Product) => void; // 같은 상품의 다른 옵션(SKU) 등록 폼을 이 품목 값으로 채워 연다
+}) {
   const dialog = useRef<HTMLDialogElement>(null); // 브라우저 기본 모달
   const downOnBackdrop = useRef(false); // 누르기 시작한 곳도 바깥이어야 닫는다(안에서 글자를 끌어 선택하다 바깥에서 떼면 닫지 않게)
 
@@ -81,6 +84,7 @@ export function ProductDetail({ product: p, onClose, onEdit }: { product: Produc
           ))}
         </dl>
         <div style={{ ...S.buttons, marginTop: "var(--space-md)", justifyContent: "flex-end" }}>
+          {onAddOption && p.is_active && <button type="button" onClick={() => { close(); onAddOption(p); }}>옵션 추가</button>}
           <button type="button" onClick={() => { close(); onEdit(p); }}>수정</button>
           {/* 모달은 보기만. 수정·비활성은 지금처럼 위쪽 수정 폼에서 한다 */}
         </div>

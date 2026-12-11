@@ -19,7 +19,7 @@ type Doc = {
   buyer: { name: string; business_number: string | null; representative: string | null; phone: string | null; address: string | null; author_name: string };
   // 외화 발주(currency != KRW)는 금액이 "1000.00" 같은 글자, vat·total_korean 은 null (부가세 제외 표기, #267)
   currency: string;
-  lines: { no: number; product_name: string; product_sku: string; unit: string; quantity: number; unit_price: number | string; amount: number | string; note: string }[];
+  lines: { no: number; product_name: string; product_sku: string; options: string | null; unit: string; quantity: number; unit_price: number | string; amount: number | string; note: string }[];
   supply_total: number | string; vat: number | null; total: number | string; total_korean: string | null;
   due_date: string | null; delivery_address: string | null; payment_terms: string | null; memo: string | null;
   freight_terms: string | null; special_terms: string | null; // 값이 있을 때만 발주 조건에 줄이 생긴다
@@ -117,7 +117,7 @@ function Document() {
             <tbody>
               {doc.lines.map((l) => (
                 <tr key={l.no}>
-                  <td className="c">{l.no}</td><td>{l.product_name} ({l.product_sku})</td><td className="c">{l.unit}</td>
+                  <td className="c">{l.no}</td><td>{l.product_name}{l.options && ` · ${l.options}`} ({l.product_sku})</td><td className="c">{l.unit}</td>
                   <td className="r">{won(l.quantity)}</td><td className="r">{money(l.unit_price)}</td><td className="r">{money(l.amount)}</td>
                   <td style={{ fontSize: 12 }}>{l.note}</td>
                 </tr>

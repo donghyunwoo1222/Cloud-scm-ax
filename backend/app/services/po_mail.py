@@ -28,6 +28,7 @@ from app.models import PoEmailLog, PurchaseOrder, User  # 표들
 from app.pagination import PageParams, paginate  # 이력 목록 쪽 나누기
 from app.services import po_document  # 문서 값·PDF·엑셀
 from app.services import purchase_orders as po_service  # 상태 변경 함수 set_status (#260)
+from app.services.po_document import line_label  # 품목 표기 (옵션 포함, 문서와 같은 모양)
 from app.services.po_states import ACTION_STATES  # 보낼 수 있는 상태 (#260)
 from app.services.tenant import get_owned, scoped  # 회사 조건이 붙은 조회 (다른 회사 404)
 
@@ -107,7 +108,7 @@ def fixed_html(doc: dict, link: str | None = None) -> str:
     num = cell + ";text-align:right"  # 숫자 칸은 오른쪽 정렬
     rows = "".join(
         f"<tr><td style='{cell};text-align:center'>{line['no']}</td>"
-        f"<td style='{cell}'>{escape(line['product_name'])} ({escape(line['product_sku'])})</td>"
+        f"<td style='{cell}'>{escape(line_label(line))}</td>"
         f"<td style='{cell};text-align:center'>{escape(line['unit'])}</td>"
         f"<td style='{num}'>{line['quantity']:,}</td><td style='{num}'>{po_document.money_text(doc, line['unit_price'])}</td>"
         f"<td style='{num}'>{po_document.money_text(doc, line['amount'])}</td><td style='{cell}'>{escape(line['note'])}</td></tr>"
@@ -154,7 +155,7 @@ def fixed_text(doc: dict, link: str | None = None) -> str:
     won = lambda v: po_document.money_text(doc, v, True) if fx else f"{v:,}"  # 외화는 "USD 10.00", 원화는 숫자 뒤에 "원"
     unit_mark = "" if fx else "원"
     lines = "\n".join(
-        f"{line['no']}. {line['product_name']} ({line['product_sku']}) {line['quantity']:,}{line['unit']} × "
+        f"{line['no']}. {line_label(line)} {line['quantity']:,}{line['unit']} × "
         f"{won(line['unit_price'])} = {won(line['amount'])}{unit_mark} {line['note']}".rstrip()
         for line in doc["lines"]
     )

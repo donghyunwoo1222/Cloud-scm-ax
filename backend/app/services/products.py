@@ -1,6 +1,6 @@
 """품목 관리 (F3). 모든 함수는 company_id 를 첫 번째 인자로 받는다(R1)."""
 
-from sqlalchemy import Select, or_  # 조회문 타입과 조건 중 하나라도 맞는 비교
+from sqlalchemy import Select, func, or_  # 조회문 타입과 조건 중 하나라도 맞는 비교
 from sqlalchemy.exc import IntegrityError  # 제약 위반 오류
 from sqlalchemy.orm import Session  # DB 세션 타입
 
@@ -13,8 +13,13 @@ from app.services.tenant import check_ref, get_owned, scoped  # 회사 분리 �
 
 def product_label(name: str, sku: str, color: str | None = None, size: str | None = None, spec: str | None = None) -> str:
     """품목 표시 글자(슬랙 아침 DM·확인 요약·결과 문구가 같이 쓴다). 옵션이 있으면 '기본 티셔츠 · 검정 / M (TS-BK-M)', 없으면 '기본 티셔츠 (TS-BK-M)'."""
-    options = " / ".join(v for v in (color, size, spec) if v)  # 있는 옵션만 ' / ' 로 잇는다
+    options = option_text(color, size, spec)  # 있는 옵션만 ' / ' 로 잇는다
     return f"{name} · {options} ({sku})" if options else f"{name} ({sku})"
+
+
+def option_text(color: str | None, size: str | None, spec: str | None) -> str | None:
+    """옵션 요약 글자. 예) ("검정", "M", None) → "검정 / M", 옵션이 하나도 없으면 None."""
+    return " / ".join(v for v in (color, size, spec) if v) or None
 
 
 def filter_product_search(stmt: Select, q: str | None, group_code: str | None = None) -> Select:  # 품목 목록·재고 목록·추천 목록이 쓰는 같은 검색 조건
@@ -72,6 +77,7 @@ def create_product(company_id: int, db: Session, data: ProductCreate) -> Product
     check_default_supplier(company_id, db, data.default_supplier_id)  # 다른 회사 404, 비활성 409
     values = data.model_dump()  # 요청 칸
     values["order_unit"] = order_unit_for(data.units_per_box, data.order_unit, sent=data.order_unit is not None)
+    check_option_unique(company_id, db, data.group_code, data.color, data.size, data.spec)  # 같은 그룹에 같은 옵션이면 409
     product = Product(company_id=company_id, **values)  # 요청 칸 + 회사 (회사는 토큰에서)
     db.add(product)  # 세션에 올림
     commit_product(db)  # 확정, 같은 SKU 면 409
@@ -91,10 +97,47 @@ def update_product(company_id: int, db: Session, product_id: int, data: ProductU
     units_per_box = changes.get("units_per_box", product.units_per_box)  # 저장 뒤의 박스 입수
     sent = changes.get("order_unit") is not None  # 이번 요청이 발주단위 이름을 보냈는지
     changes["order_unit"] = order_unit_for(units_per_box, changes.get("order_unit", product.order_unit), sent=sent)
+    if changes.keys() & OPTION_FIELDS and changes.get("is_active", product.is_active):  # 옵션·그룹·활성을 바꿀 때만 (단가만 고치는 기존 품목은 막지 않는다)
+        final = {f: changes.get(f, getattr(product, f)) for f in ("group_code", "color", "size", "spec")}
+        check_option_unique(company_id, db, final["group_code"], final["color"], final["size"], final["spec"], exclude_id=product.id)
     for field, value in changes.items():
         setattr(product, field, value)  # 값을 바꾼다
     commit_product(db)  # 확정, SKU 를 바꿔 겹치면 409
     return product
+
+
+OPTION_FIELDS = {"group_code", "color", "size", "spec", "is_active"}  # 바뀌면 옵션 겹침을 다시 보는 칸
+
+
+def option_key(group_code: str | None, color: str | None, size: str | None, spec: str | None) -> tuple | None:
+    """옵션 겹침 비교 키. 그룹이 없으면 None(비교하지 않음). 옵션은 대소문자를 무시한다. 예) ("TS", "검정", "m", None) → ("TS", "검정", "M", "")."""
+    if not group_code:
+        return None
+    return (group_code, *((v or "").upper() for v in (color, size, spec)))
+
+
+def check_option_unique(company_id: int, db: Session, group_code: str | None, color: str | None, size: str | None,
+                        spec: str | None, *, exclude_id: int | None = None) -> None:
+    """같은 그룹 안 활성 품목끼리 색상·사이즈·규격 조합이 같으면 409 DUPLICATE_OPTION.
+
+    예) 그룹 TS-BASIC 에 '검정 / M' 이 있는데 다른 SKU 로 '검정 / M' 을 또 만들면 재고가 두 SKU 로 갈라지므로 막는다.
+    비활성 품목과는 비교하지 않는다(단종 뒤 같은 옵션을 새 SKU 로 다시 만들 수 있게).
+    shortcut: DB 제약이 아니라 조회로 검사해 아주 드문 동시 등록은 통과할 수 있다. 실제로 겹치면 부분 유일 인덱스로 올린다.
+    """
+    key = option_key(group_code, color, size, spec)
+    if key is None:
+        return
+    norm = lambda col: func.upper(func.coalesce(col, ""))  # 비교 키와 같은 규칙 (빈 칸 = "")
+    stmt = scoped(company_id, Product).where(
+        Product.group_code == group_code, Product.is_active.is_(True),
+        norm(Product.color) == key[1], norm(Product.size) == key[2], norm(Product.spec) == key[3],
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(Product.id != exclude_id)  # 수정 중인 자기 자신은 뺀다
+    other = db.scalars(stmt.limit(1)).first()
+    if other is not None:
+        raise AppError(409, "DUPLICATE_OPTION",
+                       f"그룹 {group_code}에 옵션이 같은 품목이 이미 있습니다: {product_label(other.name, other.sku, other.color, other.size, other.spec)}")  # 칸 하나의 잘못이 아니라 details 없음
 
 
 def check_box_settings(units_per_box: int | None, box_unit_cost: int | None) -> None:

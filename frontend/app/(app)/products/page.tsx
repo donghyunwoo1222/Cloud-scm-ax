@@ -108,6 +108,13 @@ export default function ProductsPage() {
     setError(null);
   }
 
+  // 같은 상품의 새 옵션(SKU) 추가: 이 품목 값을 복사해 새 등록 폼을 연다. SKU·색상·사이즈·규격만 비운다
+  function startAddOption(p: Product) {
+    startEdit(p); // 폼 열기·스크롤·포커스는 수정과 같다
+    setEditing(null); // 하지만 새 등록이다
+    setForm({ ...formOf(p), sku: "", color: "", size: "", spec: "", group_code: p.group_code ?? p.sku }); // 그룹이 없으면 원래 SKU 를 그룹 코드로 제안
+  }
+
   function reset() {
     setEditing(null); // 새 등록 모드로
     setForm(EMPTY); // 폼 비우기
@@ -242,7 +249,7 @@ export default function ProductsPage() {
               <td style={S.nowrap}>{p.sku}</td>
               <td><button type="button" className="text-button" aria-label={`${p.name} 상세 보기`} aria-haspopup="dialog" onClick={() => setDetailId(p.id)}>{p.name}</button></td>
               {/* 품목 이름을 누르면 상세 모달이 열리고, 수정은 모달의 "수정" 버튼으로 위 폼을 연다(#225) */}
-              <td>{optionSummary(p)}{p.group_code && <span style={S.sub}>그룹 {p.group_code}</span>}</td>
+              <td>{optionSummary(p)}{p.group_code && <span style={S.sub}><Link href={`/inventory?group=${encodeURIComponent(p.group_code)}`} aria-label={`그룹 ${p.group_code} 재고 모아 보기`}>그룹 {p.group_code}</Link></span>}</td>
               {/* 옵션이 없으면 빈 칸 */}
               <td>{p.unit}</td>
               <td style={S.num}>
@@ -263,7 +270,7 @@ export default function ProductsPage() {
       </div>
       {list.meta?.total === 0 && <p style={S.empty}>조건에 맞는 품목이 없습니다.</p>}{/* 검색이나 필터 결과가 없을 때 안내한다. */}
       <Pager meta={list.meta} onPage={list.setPage} />
-      {detail && <ProductDetail key={detail.id} product={detail} onClose={() => setDetailId(null)} onEdit={startEdit} />}
+      {detail && <ProductDetail key={detail.id} product={detail} onClose={() => setDetailId(null)} onEdit={startEdit} onAddOption={startAddOption} />}
     </section>
   );
 }
