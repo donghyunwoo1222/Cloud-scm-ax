@@ -57,12 +57,15 @@ def list_stock(
     group_code: str | None = None,  # 그룹 코드 정확 일치 필터도 생략할 수 있다
     with_value: bool = False,  # true 면 줄마다 재고 금액(stock_value)을 붙인다
     cache: dict | None = None,  # 내보내기가 여러 쪽을 읽을 때 상태 계산을 한 번만 하려고 넘기는 빈 딕셔너리 (#191)
+    sort: str | None = None,  # 숫자 열 정렬 (#456). 예) "-current_stock" 현재고 큰 순. 허용 목록은 API 가 검사한다
 ) -> tuple[list[dict], dict]:
     """GET /stock. 상태 필터가 없으면 지금처럼 DB 가 쪽을 자르고 그 쪽만 계산한다.
 
     상태 필터가 있으면 검색에 맞는 활성 품목의 상태를 계산해 거른 뒤 최신순으로 쪽을 자른다.
     예) 품목 300개 중 부족 7개 → 1쪽에 7개, total 7. 쪽을 먼저 자르고 거르면 1쪽에 부족이 0개일 수 있다.
     """
+    if sort is not None:
+        return sorted_stock(company_id, db, today, page, include_inactive, status, q, group_code, with_value, sort)
     if status is None:
         products, meta = list_products(company_id, db, page, include_inactive, q, group_code=group_code)  # 검색과 활성 조건으로 거른 뒤 DB가 쪽을 나눈다
         return with_status(company_id, db, today, products, None, with_value), meta
@@ -79,6 +82,23 @@ def list_stock(
     page_products = products[start:start + page.page_size]
     meta = {"page": page.page, "page_size": page.page_size, "total": len(products)}  # 목록 공통 meta 모양
     return with_status(company_id, db, today, page_products, statuses, with_value), meta
+
+
+def sorted_stock(company_id, db, today, page, include_inactive, status, q, group_code, with_value, sort) -> tuple[list[dict], dict]:
+    """정렬이 있으면 현재고·재고 금액이 계산 값이라 DB 가 정렬할 수 없다: 조건에 맞는 품목을 모두 계산 → 정렬 → 쪽 자르기.
+
+    예) 품목 45개를 현재고 큰 순으로 10개씩 → 2쪽은 전체 11~20번째. 같은 값끼리는 최신순, 값이 없는(null) 재고 금액은 늘 맨 뒤.
+    shortcut: 요청마다 전체를 계산한다(상태 필터와 같은 방식). 수천 개에서 느려지면 계산 결과 저장을 검토한다
+    """
+    products, _ = list_products(company_id, db, None, include_inactive, q, group_code=group_code)  # 최신순 전체
+    key = sort.lstrip("-")
+    rows = with_status(company_id, db, today, products, None, with_value or key == "stock_value")
+    if status is not None:
+        rows = [r for r in rows if r["status"] == status]  # 비활성은 상태가 null 이라 자연히 빠진다
+    sign = -1 if sort.startswith("-") else 1
+    rows.sort(key=lambda r: (r[key] is None, sign * (r[key] or 0)))  # 파이썬 정렬은 같은 값의 순서(최신순)를 지킨다
+    start = (page.page - 1) * page.page_size
+    return rows[start:start + page.page_size], {"page": page.page, "page_size": page.page_size, "total": len(rows)}
 
 
 def get_stock(company_id: int, db: Session, today: date, product_id: int) -> dict:

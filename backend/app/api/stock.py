@@ -19,6 +19,11 @@ from app.services import (  # 현재고 상태와 이력 기반 재고 추이, �
 router = APIRouter(prefix="/stock")  # 이 파일의 경로는 모두 /stock 으로 시작
 
 
+StockSort = Literal[  # 재고 표 정렬 허용 목록 (#456): 현재고, 발주 진행 중, 안전재고, 재고 금액
+    "current_stock", "-current_stock", "in_transit", "-in_transit", "safety_stock", "-safety_stock", "stock_value", "-stock_value",
+]
+
+
 @router.get("")  # 품목별 현재고 목록
 def list_stock(
     user: CurrentUser,
@@ -29,9 +34,10 @@ def list_stock(
     q: Annotated[str | None, Query(max_length=100)] = None,  # 품목 목록과 같은 검색어 상한을 적용한다
     group_code: Annotated[str | None, Query(max_length=50)] = None,  # 그룹 코드 정확 일치
     include_value: Annotated[bool, Query()] = False,  # true 면 줄마다 재고 금액(stock_value, 현재 단가 기준)을 붙인다. 화면이 보낸다
+    sort: Annotated[StockSort | None, Query()] = None,  # 숫자 열 정렬 (#456). 앞에 - 면 큰 순, 그 밖의 값은 422
 ) -> dict:
     rows, meta = inventory_status.list_stock(  # 회사는 토큰에서 읽고 검색어와 상태를 함께 전달한다
-        user.company_id, db, seoul_today(), page, include_inactive, status, q=q, group_code=group_code, with_value=include_value,  # 기존 조회 세션을 그대로 쓴다
+        user.company_id, db, seoul_today(), page, include_inactive, status, q=q, group_code=group_code, with_value=include_value, sort=sort,  # 기존 조회 세션을 그대로 쓴다
     )
     return {"data": [(StockValueOut if include_value else StockOut)(**r).model_dump(mode="json") for r in rows], "meta": meta}
 

@@ -43,7 +43,7 @@ SORT_COLUMNS = {"unit_cost": Product.unit_cost, "safety_stock": Product.safety_s
 
 
 def list_products(
-    company_id: int, db: Session, page: PageParams, include_inactive: bool, q: str | None,
+    company_id: int, db: Session, page: PageParams | None, include_inactive: bool, q: str | None,  # page 가 None 이면 쪽을 나누지 않고 전부
     *, default_supplier_id: int | None = None,  # 기본 공급업체를 지정한 호출만 필터를 적용한다
     group_code: str | None = None,  # 그룹 코드를 지정한 호출만 정확 일치 필터를 적용한다
     sort: str | None = None,  # 숫자 열 정렬 (#456). 예) "-unit_cost" 단가 큰 순, "lead_time" 리드타임 작은 순. 없으면 최신순
@@ -64,6 +64,8 @@ def list_products(
             stmt = stmt.join(Supplier, Supplier.id == Product.default_supplier_id)
         stmt = stmt.order_by(column.desc() if sort.startswith("-") else column.asc())  # 고른 열 먼저
     stmt = stmt.order_by(Product.created_at.desc(), Product.id.desc())  # 최신순 (정렬이 있으면 같은 값끼리의 순서)
+    if page is None:  # 재고 표 정렬(#456)처럼 계산 값으로 정렬하려면 조건에 맞는 품목이 모두 필요하다
+        return list(db.scalars(stmt)), {}
     return paginate(db, stmt, page)  # 한 쪽 + meta
 
 
