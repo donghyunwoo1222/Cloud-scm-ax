@@ -130,7 +130,10 @@ def test_lookup_logs_have_no_question_text(client, world, shop, on, fake, logs, 
 # ----- #257: 처리 중 오류 -----
 
 def test_error_after_claim_sends_notice_once(client, session, world, shop, fake, logs, monkeypatch):
-    """키를 확정한 뒤 오류가 나면(예: DB 끊김) 무응답 대신 안내 답장을 한 번 보낸다. 같은 이벤트 재전송은 두 번 답하지 않는다."""
+    """키를 확정한 뒤 오류가 나면(예: DB 끊김) 무응답 대신 안내 답장을 보내고 키를 푼다(#257).
+    그래서 슬랙 재전송은 다시 처리되고, 성공한 뒤의 재전송은 한 번만 처리된다."""
+    real = chat_order.propose
+
     def boom(*args, **kwargs):
         raise RuntimeError("db hiccup")
 
@@ -138,8 +141,12 @@ def test_error_after_claim_sends_notice_once(client, session, world, shop, fake,
     send(client, "1번 2박스", event_id="EvErr")
     assert fake.sent == [("D1", slack_events.DM_ERROR, None)]
     assert "outcome=ERROR" in logs() and "db hiccup" not in logs()
-    send(client, "1번 2박스", event_id="EvErr")  # 슬랙 재전송
-    assert len(fake.sent) == 1  # 이미 답했다: 두 번 처리·두 번 답장하지 않는다
+    assert session.scalar(select(IdempotencyKey).where(IdempotencyKey.idempotency_key == "EvErr")) is None  # 키를 풀었다
+    calls = []
+    monkeypatch.setattr(chat_order, "propose", lambda *a, **k: calls.append(1) or real(*a, **k))
+    send(client, "1번 2박스", event_id="EvErr")  # 슬랙 재전송: 이번엔 처리된다
+    send(client, "1번 2박스", event_id="EvErr")  # 또 재전송: 이미 처리했으니 건너뛴다
+    assert len(calls) == 1 and len(fake.sent) == 2
     assert session.scalar(select(IdempotencyKey).where(IdempotencyKey.idempotency_key == "EvErr")) is not None
 
 

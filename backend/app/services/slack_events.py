@@ -28,13 +28,13 @@ from datetime import datetime, timedelta  # 처리 시각, 메모리 만료
 
 from slack_sdk.errors import SlackApiError  # 슬랙이 거절한 응답 (error 코드만 남긴다)
 from slack_sdk.signature import SignatureVerifier  # 서명 검증 (5분 시각 검사 + 상수 시간 비교)
-from sqlalchemy import select  # 연결 행 조회
+from sqlalchemy import delete, select  # 오류 뒤 키 풀기, 연결 행 조회
 from sqlalchemy.orm import Session  # DB 세션 타입
 
 from app.clock import SEOUL  # 서울 날짜 (추천·확인 토큰의 "오늘")
 from app.config import settings  # SLACK_TEAM_ID·SLACK_SIGNING_SECRET·APP_BASE_URL
 from app.db import SessionLocal  # 뒤 작업 전용 세션 (요청 세션은 응답 뒤 이미 닫혀 있다)
-from app.models import SlackLink  # 슬랙 연결 표
+from app.models import IdempotencyKey, SlackLink  # 멱등 키 표(오류 뒤 풀기), 슬랙 연결 표
 from app.services import (  # 중복 막기, 메시지 보내기, 연결 코드, 채팅 발주, 조회 질문
     chat_order,
     idempotency,
@@ -49,7 +49,7 @@ from app.services.slack_digest import _escape  # & < > 바꾸기 (아침 DM 과 
 log = logging.getLogger(__name__)
 
 EVENT_ENDPOINT = "slack:event"  # idempotency_keys 의 endpoint 칸 (웹 경로와 겹치지 않는 이름)
-LINK_PATTERN = re.compile(r"연결\s*(\S+)")  # "연결 123456" (코드 모양 검사는 redeem_code 가 한다)
+LINK_PATTERN = re.compile(r"연결\s*(\d+)")  # "연결 123456". 숫자가 있을 때만 코드로 본다(#257: "연결해주세요"가 실패로 세져 잠기지 않게). 자릿수 검사는 redeem_code 가 한다
 LINKED = "연결됐어요."
 ALREADY_LINKED = "이미 연결돼 있어요."
 NOT_LINKED = "아직 연결되지 않았어요. 웹의 '슬랙 연결' 화면에서 6자리 코드를 받아 `연결 123456`처럼 보내 주세요."
@@ -238,7 +238,7 @@ def _outcome(code: str, event_id: str | None) -> None:
 
 def _process(db: Session, dm: Dm, at: datetime, state: dict) -> tuple | None:
     """DM 한 통을 처리하고 보낼 (글, 버튼 토큰)(없으면 None)을 돌려준다. DB 확정은 여기서 끝낸다.
-    state["claimed"]: event_id 키를 DB 에 확정했으면 True. 그 뒤 오류가 나면 재전송이 막히므로 handle_event 가 안내 답장을 보낸다(#257)."""
+    state["claimed"]: event_id 키를 DB 에 확정했으면 그 회사 id. 그 뒤 오류가 나면 handle_event 가 키를 풀고 안내 답장을 보낸다(#257)."""
     link = db.scalar(select(SlackLink).where(
         SlackLink.slack_team_id == dm.team_id, SlackLink.slack_user_id == dm.user))  # 연결된 행만 이 칸이 차 있다
     asks_link = LINK_PATTERN.fullmatch(dm.text.strip())
@@ -248,7 +248,7 @@ def _process(db: Session, dm: Dm, at: datetime, state: dict) -> tuple | None:
             _outcome("DUPLICATE", dm.event_id)
             return None
         db.commit()  # 키 확정: 이 뒤로 같은 event_id 는 건너뛴다 (먼저 확정해야 LLM 을 기다리는 동안 온 재전송이 두 번 처리되지 않는다)
-        state["claimed"] = True
+        state["claimed"] = link.company_id  # 오류가 나면 handle_event 가 이 회사의 키를 푼다
         word = dm.text.strip()
         if asks_link:
             _outcome("ALREADY_LINKED", dm.event_id)
@@ -279,6 +279,17 @@ def _process(db: Session, dm: Dm, at: datetime, state: dict) -> tuple | None:
     return (LINKED if row else slack_link.FAIL_MESSAGE), None
 
 
+def _release(company_id: int, event_id: str) -> None:
+    """처리 중 오류가 난 이벤트의 키를 지운다(새 세션). 이것도 실패하면 사유만 남긴다: 재전송은 막히지만 사용자가 새로 보내면 된다."""
+    try:
+        with SessionLocal() as db:
+            db.execute(delete(IdempotencyKey).where(IdempotencyKey.company_id == company_id, IdempotencyKey.endpoint == EVENT_ENDPOINT,
+                                                    IdempotencyKey.idempotency_key == event_id))
+            db.commit()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("slack_event outcome=%s event_id=%s error=%s", "RELEASE_FAILED", event_id, type(exc).__name__)
+
+
 def handle_event(envelope: dict, at: datetime) -> None:
     """뒤에서 이벤트 하나를 처리한다. 어떤 실패도 밖으로 내지 않는다(웹 API·워커가 멈추지 않게)."""
     dm = parse_dm(envelope)
@@ -298,7 +309,8 @@ def handle_event(envelope: dict, at: datetime) -> None:
     except Exception as exc:  # noqa: BLE001  DB 오류 등. 세션은 with 가 닫으며 확정 안 된 작업을 버린다
         _forget(dm.event_id)
         log.warning("slack_event outcome=%s event_id=%s error=%s", "ERROR", dm.event_id, type(exc).__name__)
-        if state.get("claimed"):  # #257: 키가 확정돼 슬랙 재전송으로는 다시 처리되지 않는다. 무응답 대신 다시 보내 달라고 알린다
+        if "claimed" in state:  # #257: 확정한 키를 풀어 슬랙 재전송이 다시 처리되게 하고, 무응답 대신 안내를 보낸다
+            _release(state["claimed"], dm.event_id)
             _send(dm, _escape(DM_ERROR))
         return
     if result:

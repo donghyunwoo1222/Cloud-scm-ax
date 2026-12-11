@@ -154,6 +154,17 @@ def test_locked_after_five_failures(client, session, world, slack_on, fake):
     assert session.scalar(select(SlackLink.linked_at).where(SlackLink.user_id == world["a_staff"].id)) is None
 
 
+@pytest.mark.parametrize("text", ["연결해주세요", "연결 어떻게 해요?", "연결"])
+def test_link_words_without_digits_are_not_failures(client, session, world, slack_on, fake, outcomes, text):
+    """#257: 숫자 없는 '연결해주세요' 같은 말은 코드 실패로 세지 않고 연결 방법을 알려 준다. 5번 보내도 잠기지 않는다."""
+    for i in range(5):
+        post(client, dm(text, event_id=f"EvW{i}"))
+    assert fake.sent[-1] == ("D1", slack_events.NOT_LINKED, None)
+    assert slack_link._failures == {}
+    post(client, dm(f"연결 {issue_code(session, world)}", event_id="EvOk"))  # 진짜 코드는 그대로 된다
+    assert fake.sent[-1] == ("D1", slack_events.LINKED, None)
+
+
 def test_retry_after_link_does_not_send_failure(client, session, world, slack_on, fake, outcomes):
     """연결에 성공한 이벤트가 다시 와도 '코드가 맞지 않거나' 문구가 가지 않는다."""
     envelope = dm(f"연결 {issue_code(session, world)}", event_id="EvL")
