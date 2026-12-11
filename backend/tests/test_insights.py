@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (가져온 fixture on 을 테스트 인자로 받는 pytest 방식)
 """개선 제안(점검, #435) 테스트: 판매·입출고·발주 기록으로 규칙 진단. 진단마다 숫자 예시를 정답으로 고정한다.
 
 진단은 저장하지 않고 자동으로 바꾸지 않는다. 관찰(측정값)만 말하고 원인을 단정하지 않는다. 단가·금액·연락처는 내보내지 않는다.
@@ -8,8 +9,16 @@ from datetime import timedelta  # 날짜 계산
 import pytest  # 테스트 도구
 
 from tests.helpers import login_as  # 공통 로그인
-from tests.test_recommendations import OLD, TODAY, add_move, add_product  # 추천 테스트와 같은 준비 도구
-from tests.test_supplier_performance import add_po as add_received_po  # 발주 + 입고 이력 (실측 리드타임용)
+from tests.test_chat_tools import ask, choice, data, fake, on  # noqa: F401  (챗봇 도구 준비, on 은 fixture)
+from tests.test_recommendations import (  # 추천 테스트와 같은 준비 도구
+    OLD,
+    TODAY,
+    add_move,
+    add_product,
+)
+from tests.test_supplier_performance import (
+    add_po as add_received_po,  # 발주 + 입고 이력 (실측 리드타임용)
+)
 
 URL = "/api/v1/insights"
 KEYS = {"code", "severity", "target", "observed", "basis", "action", "link", "product_id", "supplier_id"}  # 응답 칸 허용 목록
@@ -187,3 +196,24 @@ def test_empty_company_and_login_required(client, world):
     assert get(client) == {"items": [], "count": 0}
     client.cookies.clear()
     assert client.get(URL).status_code == 401
+
+
+# ----- 챗봇 도구 "개선할 점 알려 줘" -----
+
+def test_chat_tool_shows_same_items_and_sends_nothing_back(client, world, session, on, monkeypatch):
+    """챗봇 표는 /insights 와 같은 순서·글자. LLM 에는 질문만 가고 진단 결과는 돌아가지 않는다."""
+    p = add_product(session, world, "CT-1")
+    add_move(session, world, p, "RECEIPT", "IN", 300, OLD)
+    add_move(session, world, p, "SALE", "OUT", 300, 1)
+    session.commit()
+    api = get(client)
+    llm_client = fake(monkeypatch, choice("insights"))
+    body = data(ask(client, "개선할 점 알려 줘"))
+    assert body["kind"] == "TOOL", body
+    result = body["result"]
+    assert result["link"] == "/dashboard" and result["total"] == api["count"]
+    assert [r["target"] for r in result["rows"]] == [i["target"] for i in api["items"]][:10]
+    assert result["rows"][0] == {"severity": "높음", "target": api["items"][0]["target"],
+                                 "observed": api["items"][0]["observed"], "action": api["items"][0]["action"]}
+    for _system, user in llm_client.calls:
+        assert "현재고 0개" not in user and "CT-1" not in user

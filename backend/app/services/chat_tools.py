@@ -43,6 +43,7 @@ from app.schemas.common import (  # 품목·공급업체 화면과 같은 범위
 from app.services import (  # 기존 조회 서비스 (새 조회 로직을 만들지 않는다)
     chat_guide,
     chat_order,
+    insights,
     inventory_status,
     llm,
     po_change_log,
@@ -263,10 +264,11 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
                                ("available", "가용재고"), ("recommended_quantity", "추천 수량"), ("unit", "단위")],
     "what_if": [("case", "구분"), ("lead_time_days", "리드타임(일)"), ("safety_stock", "안전재고"), ("reorder_point", "재주문점"),
                 ("recommended", "추천"), ("recommended_quantity", "추천 수량"), ("unit", "단위")],
+    "insights": [("severity", "중요도"), ("target", "대상"), ("observed", "관찰"), ("action", "제안")],
 }
 TITLES = {"stock": "재고 조회", "recommendations": "발주 추천", "purchase_orders": "발주서 목록", "po_status_counts": "상태별 발주서 수",
           "sales": "판매 분석", "movements": "입출고 이력", "po_change_log": "발주서 변경 이력", "suppliers": "공급업체 목록",
-          "po_email_log": "메일 발송 이력", "explain_recommendation": "추천 이유", "what_if": "가정 계산"}
+          "po_email_log": "메일 발송 이력", "explain_recommendation": "추천 이유", "what_if": "가정 계산", "insights": "개선 제안"}
 
 # 변경 이력에서 값을 보여 줘도 되는 항목. 그 밖(단가·환율·운송비·기타 비용·줄 설명 등)은 값을 가린다
 SAFE_LOG_FIELDS = {"status", "due_date", "supplier_due_date", "source_po_id"}
@@ -508,6 +510,22 @@ def run_what_if(db, user, today, a: WhatIfArgs, *, ref_id: int | None = None) ->
     return _table("what_if", [current, {"case": "가정값", **_numbers(product, hypo, new_lt, new_ss)}], summary, link, 2)
 
 
+SEVERITY_NAMES = {"HIGH": "높음", "MEDIUM": "중간", "LOW": "낮음"}
+
+
+def run_insights(db, user, today, a: LimitArgs) -> dict:
+    """개선 제안(#435): 대시보드 "점검 제안"과 같은 규칙 진단. 저장·자동 변경 없음. 근거·화면 링크는 대시보드 카드에서 본다."""
+    items = insights.get_insights(user.company_id, db, today)["items"]
+    if not items:
+        return _table("insights", [], "지금 기록으로 찾은 개선할 점이 없어요(자료가 부족한 품목은 진단하지 않아요).", "/dashboard", 0)
+    counts = {name: sum(1 for i in items if i["severity"] == code) for code, name in SEVERITY_NAMES.items()}
+    out = [{"severity": SEVERITY_NAMES[i["severity"]], "target": i["target"], "observed": i["observed"], "action": i["action"]}
+           for i in items]
+    summary = (f"개선할 점 {len(items)}개예요(높음 {counts['높음']}, 중간 {counts['중간']}, 낮음 {counts['낮음']}). "
+               "기록에서 관찰한 숫자이고, 저장하거나 자동으로 바꾸지 않아요.")
+    return _table("insights", out[:a.limit], summary, "/dashboard", len(out))
+
+
 TOOLS = {  # 도구 이름 → (인자 모델, 실행 함수)
     "stock": (StockArgs, run_stock),
     "recommendations": (LimitArgs, run_recommendations),
@@ -520,6 +538,7 @@ TOOLS = {  # 도구 이름 → (인자 모델, 실행 함수)
     "po_email_log": (OrderLogArgs, run_email_log),
     "explain_recommendation": (ProductArgs, run_explain),
     "what_if": (WhatIfArgs, run_what_if),
+    "insights": (LimitArgs, run_insights),
 }
 
 
@@ -576,8 +595,9 @@ llm.PROMPTS["chat_tools"] = (
     "- po_email_log: po_number(필수), limit — 시각·종류·결과·보낸 사람. '발주서 메일 발송 이력' 질문\n"
     "- explain_recommendation: product(필수, 품목 이름·SKU 글자) — 한 품목의 추천 계산 설명(30일 판매·일평균·재주문점·가용재고·추천 수량, 계산 안 한 이유). '이 품목 왜 추천했어', '추천 수량이 왜 이래', '왜 추천 안 돼' 질문\n"
     "- what_if: product(필수), lead_time_days(정수 0~365), safety_stock(정수 0~1000000) 중 하나 이상 — 가정값으로 다시 계산한 재주문점·추천 여부·추천 수량(저장하지 않음). '리드타임이 10일이면', '안전재고를 30으로 하면 추천이 어떻게 돼' 질문. 값을 실제로 바꾸라는 요청은 UNSUPPORTED\n"
+    "- insights: limit — 판매·입출고·발주 기록으로 찾은 개선할 점(중요도·대상·관찰 숫자·제안: 품절, 안전재고 부족, 판매 급증·급감, 리드타임 차이, 납기 지연 업체, 과잉재고, 최소 주문량 과다). '개선할 점', '뭘 고치면 좋아', '점검해 줘', '문제 있는 품목' 질문\n"
     "예시 질문 → 선택:\n"
-    "'부족한 재고 알려줘' → TOOL stock status=SHORTAGE / '이번 주 판매량 보여줘' → TOOL sales days=\"7\" / '최근 30일 판매량' → TOOL sales days=\"30\" / '공급업체 목록과 리드타임' → TOOL suppliers / '납기 지난 발주서' → TOOL purchase_orders receipt_due=OVERDUE / '지금 발주 추천 품목' → TOOL recommendations / '어제 입출고 이력' → TOOL movements period=YESTERDAY / '발주서 상태별 건수' → TOOL po_status_counts / '이 발주서 변경 이력'(번호 있음) → TOOL po_change_log / '발주서 메일 보낸 기록'(번호 있음) → TOOL po_email_log / '발주서 번호 없이 변경 이력' → NEED_INFO / '볼펜 왜 추천했어?' → TOOL explain_recommendation product=볼펜 / '볼펜 리드타임 10일이면?' → TOOL what_if product=볼펜 lead_time_days=10.\n"
+    "'부족한 재고 알려줘' → TOOL stock status=SHORTAGE / '이번 주 판매량 보여줘' → TOOL sales days=\"7\" / '최근 30일 판매량' → TOOL sales days=\"30\" / '공급업체 목록과 리드타임' → TOOL suppliers / '납기 지난 발주서' → TOOL purchase_orders receipt_due=OVERDUE / '지금 발주 추천 품목' → TOOL recommendations / '어제 입출고 이력' → TOOL movements period=YESTERDAY / '발주서 상태별 건수' → TOOL po_status_counts / '이 발주서 변경 이력'(번호 있음) → TOOL po_change_log / '발주서 메일 보낸 기록'(번호 있음) → TOOL po_email_log / '발주서 번호 없이 변경 이력' → NEED_INFO / '볼펜 왜 추천했어?' → TOOL explain_recommendation product=볼펜 / '볼펜 리드타임 10일이면?' → TOOL what_if product=볼펜 lead_time_days=10 / '재고 운영에서 개선할 점 알려줘' → TOOL insights.\n"
     "조회할 수 없는 것(UNSUPPORTED): 공급업체의 납기 회신 여부, 공급업체 연락처, 결제 조건, 단가, 원가. 이런 질문은 UNSUPPORTED 로 한다(사용자는 화면에서 확인하도록 안내받는다).\n"
     "날짜는 직접 계산하지 말고 period 열거형을 고른다. 회사·사용자 번호는 인자로 쓰지 않는다.\n"
     "데이터의 history 는 이전 질문 글이다. 지금 질문이 무엇을 가리키는지 알아내는 데만 쓴다."

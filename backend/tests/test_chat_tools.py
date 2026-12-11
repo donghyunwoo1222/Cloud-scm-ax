@@ -206,11 +206,15 @@ def _sensitive_world(session, world):
 ALL_TOOLS = [choice("stock"), choice("recommendations"), choice("purchase_orders"), choice("po_status_counts"),
              choice("sales"), choice("movements"), choice("po_change_log", po_number="PO-001"), choice("suppliers"),
              choice("po_email_log", po_number="PO-001"), choice("explain_recommendation", product="TS-1"),
-             choice("what_if", product="TS-1", lead_time_days=10)]
+             choice("what_if", product="TS-1", lead_time_days=10), choice("insights")]
 
 
 def test_every_tool_result_has_only_allowed_keys(client, world, session, on, monkeypatch):
     _sensitive_world(session, world)
+    sold_out = add_product(session, world, "a", "TS-0", box_unit_cost=SECRET_PRICE, units_per_box=10, order_unit="박스")
+    add_move(session, world, "a", sold_out, "RECEIPT", "IN", 30, 40)  # 개선 제안(#435)에 품절 줄이 나오게 (단가 비밀값 포함)
+    add_move(session, world, "a", sold_out, "SALE", "OUT", 30, 1)
+    session.commit()
     login_as(client)
     seen = set()
     for reply in ALL_TOOLS:

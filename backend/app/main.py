@@ -7,6 +7,7 @@ from app.api import (  # 경로가 든 모듈들
     dashboard,
     health,
     import_templates,
+    insights,
     internal_notify,
     movements,
     product_imports,
@@ -52,6 +53,7 @@ app.include_router(stock.router, prefix="/api/v1")  # 재고 조회
 app.include_router(purchase_orders.router, prefix="/api/v1")  # 발주서 작성·수정·조회
 app.include_router(receipt_schedule.router, prefix="/api/v1")  # 입고 예정 일정 (#424)
 app.include_router(dashboard.router, prefix="/api/v1")  # 대시보드 요약
+app.include_router(insights.router, prefix="/api/v1")  # 개선 제안 점검 (#435, 읽기만)
 app.include_router(recommendations.router, prefix="/api/v1")  # 발주 추천 조회
 app.include_router(sales_analytics.router, prefix="/api/v1")  # 판매 분석 (#357, 수량 집계)
 app.include_router(sales_imports.router, prefix="/api/v1")  # 판매 가져오기 (CSV·엑셀)
