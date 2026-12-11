@@ -6,7 +6,8 @@
   justify-content: space-between;
   gap: var(--space-sm) var(--space-md);
   padding: var(--space-md) var(--card-pad);
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-sm);
   border-radius: var(--radius-md);
   background: var(--color-card);
   color: var(--color-foreground);
@@ -51,7 +52,8 @@ a.firstTodo:hover {
   padding: 0;
   list-style: none;
   counter-reset: todo 1;
-  border: 1px solid var(--color-border);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-sm);
   border-radius: var(--radius-md);
   background: var(--color-card);
   overflow: hidden;
