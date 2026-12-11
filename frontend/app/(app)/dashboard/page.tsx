@@ -8,6 +8,7 @@ import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { seoulToday } from "../../lib/movement-form"; // 이력 링크에 서울 기준 오늘을 쓴다
 import { S, bodyRow } from "../../lib/styles"; // 화면 공통 스타일
 import { InsightsCard } from "./insights-card"; // 점검 제안 (#435)
+import { SetupChecklistCard } from "./setup-checklist-card"; // 시작하기 체크리스트
 import styles from "./page.module.css"; // 오늘 할 일·재고 점검 모양
 
 // GET /api/v1/dashboard 응답 (backend/app/services/dashboard.py)
@@ -51,7 +52,6 @@ const SHORTAGE_PREVIEW_LIMIT = 5; // 첫 화면에 보여 줄 부족 품목 수
 export default function Page() {
   const [data, setData] = useState<Dashboard | null>(null); // 불러온 요약 (불러오기 전 null)
   const [error, setError] = useState<unknown>(null); // 불러오기 오류
-  const [hasSupplier, setHasSupplier] = useState<boolean | null>(null); // 첫 설정에서 가능한 다음 단계를 찾는다.
   const [productTotal, setProductTotal] = useState<number | null>(null); // 등록한 품목 수 (부족이 0일 때만 묻는다, 모르면 null)
   const [unknownTotal, setUnknownTotal] = useState<number | null>(null); // 판단 불가 품목 수 (품목이 있고 부족이 0일 때만 묻는다)
   const [showMoreStock, setShowMoreStock] = useState(false);
@@ -64,11 +64,7 @@ export default function Page() {
       try {
         const products = await apiList("/products?page_size=1&include_inactive=true"); // 한 줄만 받아 전체 개수(meta.total)만 본다. 비활성만 있어도 "등록한 품목 있음"
         setProductTotal(products.meta.total); // 0 이면 "첫 품목 등록" 안내
-        if (products.meta.total === 0) {
-          const suppliers = await apiList("/suppliers?page_size=1"); // 새 품목에는 활성 공급업체가 필요하다.
-          setHasSupplier(suppliers.meta.total > 0);
-          return;
-        }
+        if (products.meta.total === 0) return; // 품목이 없으면 판단 불가 개수는 묻지 않는다 (다음 행동은 시작하기 카드)
         const unknown = await apiList("/stock?status=UNKNOWN&page_size=1"); // 판단 불가(데이터 부족 등) 품목 개수
         setUnknownTotal(unknown.meta.total); // "판단 불가 N개" 로 함께 보인다
       } catch {
@@ -99,17 +95,8 @@ export default function Page() {
   return (
     <section>
       <h1>대시보드</h1>
-      {productTotal === 0 && (
-        <section style={S.sectionCard}>
-          <h2>첫 재고 설정</h2>
-          <p>공급업체 등록 → 품목 등록 → 첫 입고</p>
-          <div style={{ ...S.buttons, marginTop: "var(--space-sm)" }}>
-            {hasSupplier !== true && <Link href="/suppliers" style={S.linkButton}>공급업체 등록</Link>}
-            {hasSupplier !== false && <Link href="/products" style={hasSupplier ? S.linkButton : S.linkButtonGhost}>품목 등록</Link>}
-          </div>
-        </section>
-      )}
-      {/* 품목이 하나도 없는 회사: 무엇부터 할지 안내 (빈 화면 대신 다음 행동) */}
+      <SetupChecklistCard />
+      {/* 새 회사: 다음에 할 일을 단계로 안내한다 (실제 데이터로 체크, 끝나거나 숨기면 사라짐) */}
 
       <h2 style={S.sectionTitle}>오늘 할 일</h2>
       {/* 순서·역할별 노출·0건 숨김은 서버(todo)가 정한다. 화면은 1번을 크게, 나머지를 번호 순서로 그린다 */}
@@ -117,7 +104,7 @@ export default function Page() {
         <div className={styles.firstTodo} data-tour="dashboard-todo">
           <span className={styles.todoText}>
             <strong className={styles.todoTitle}>오늘 할 일이 없습니다</strong>
-            {/* 품목이 있을 때만 재고 현황으로 안내한다 (품목 0개면 위 "첫 재고 설정"이 다음 행동, 개수를 모르면 숨김) */}
+            {/* 품목이 있을 때만 재고 현황으로 안내한다 (품목 0개면 위 "시작하기"가 다음 행동, 개수를 모르면 숨김) */}
             {productTotal ? <span style={S.hint}>아래 재고 현황에서 부족·과잉 품목을 살펴볼 수 있습니다.</span> : null}
           </span>
         </div>
