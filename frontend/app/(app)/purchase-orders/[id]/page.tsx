@@ -2,7 +2,7 @@
 
 import Link from "next/link"; // 목록·수정 화면 링크
 import { useParams } from "next/navigation"; // 주소의 [id]
-import { Suspense, FormEvent, useCallback, useEffect, useRef, useState } from "react"; // 폼 제출, 연결용 ID, 상태
+import { Suspense, FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react"; // 폼 제출, 키 입력, 연결용 ID, 상태
 import { useToast } from "../../../lib/toast"; // 성공 알림 토스트
 import { useSubmitLock } from "../../../lib/submit-lock"; // 중복 클릭 잠금
 
@@ -182,6 +182,19 @@ function Detail() {
   }
 
   // 입고 등록: 수량을 적은 줄만 한 번에 보낸다 (하나라도 넘치면 서버가 아무것도 저장하지 않는다)
+  // 이번 입고 수량 칸 Enter: 다음 품목 수량 칸으로 간다. 마지막 품목에서만 원래대로 제출한다 (#454, 1번 줄만 적고 실수로 입고되지 않게)
+  function nextReceiveQty(event: KeyboardEvent<HTMLFormElement>) {
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return; // 한글 조합 확정 Enter 는 건드리지 않는다
+    const el = event.target as HTMLElement;
+    if (!el.hasAttribute("data-receive-qty")) return; // 수량 칸이 아니면 원래 동작
+    const all = [...event.currentTarget.querySelectorAll<HTMLInputElement>("input[data-receive-qty]")];
+    const next = all[all.indexOf(el as HTMLInputElement) + 1];
+    if (!next) return; // 마지막 품목: 제출
+    event.preventDefault();
+    next.focus();
+    next.select(); // 바로 덮어쓸 수 있게 값을 골라 둔다
+  }
+
   async function receive(event: FormEvent) {
     event.preventDefault(); // 새로고침 막기
     if (sending.current) return; // 이미 등록 중이면 두 번째 제출은 버린다
@@ -343,7 +356,7 @@ function Detail() {
       {cancelBlocked && <p className="po-note">입고 기록이 있어 발주를 취소할 수 없습니다. 남은 수량은 &lsquo;잔량 마감&rsquo;으로 닫을 수 있습니다.</p>}
       {can(order, "order") && <p className="po-note">공급업체에 주문한 뒤 완료 표시를 누르세요.</p>}
       {receiving ? (
-        <form style={{ ...S.sectionCard, padding: 0 }} onSubmit={receive} aria-labelledby="receipt-heading">
+        <form style={{ ...S.sectionCard, padding: 0 }} onSubmit={receive} onKeyDown={nextReceiveQty} aria-labelledby="receipt-heading">
           <header className={styles.receiptHeader}>
             <h2 id="receipt-heading" ref={receiptTitle} tabIndex={-1}>이번 입고 <span>미입고 {shownItems.length}품목</span></h2>
             <p style={S.hint}>받은 수량만 입력하세요. 비워 둔 품목은 이번 입고에서 제외됩니다.</p>
@@ -373,7 +386,7 @@ function Detail() {
                       <input type="number" inputMode="numeric" min={1} max={byBox ? maxBoxes : Math.min(remaining, MAX_ORDER_QUANTITY)} step={1}
                         style={S.numInput} value={entry?.value ?? ""} disabled={busy}
                         onChange={(e) => setQty({ ...qty, [item.id]: { value: e.target.value, box: byBox } })}
-                        aria-label={`${item.product_name} 이번 입고 수량 (${inputUnit})`} />
+                        data-receive-qty aria-label={`${item.product_name} 이번 입고 수량 (${inputUnit})`} />
                       {maxBoxes > 0 ? (
                         <select value={byBox ? "box" : "stock"} disabled={busy} aria-label={`${item.product_name} 입고 단위`}
                           onChange={(e) => setQty({ ...qty, [item.id]: { value: "", box: e.target.value === "box" } })}>
