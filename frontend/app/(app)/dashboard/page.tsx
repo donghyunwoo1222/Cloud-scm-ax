@@ -113,7 +113,7 @@ export default function Page() {
       <h2 style={S.sectionTitle}>오늘 할 일</h2>
       {/* 순서·역할별 노출·0건 숨김은 서버(todo)가 정한다. 화면은 1번을 크게, 나머지를 번호 순서로 그린다 */}
       {!first ? (
-        <div className={styles.firstTodo}>
+        <div className={styles.firstTodo} data-tour="dashboard-todo">
           <span className={styles.todoText}>
             <strong className={styles.todoTitle}>오늘 할 일이 없습니다</strong>
             {/* 품목이 있을 때만 재고 현황으로 안내한다 (품목 0개면 위 "첫 재고 설정"이 다음 행동, 개수를 모르면 숨김) */}
@@ -123,7 +123,7 @@ export default function Page() {
       ) : (
         <>
           {/* 고를 필요 없이 바로 하게 1번만 크게 보인다. 지연이면 붉은 테두리에 "지연" 글자도 붙여 색에만 기대지 않는다 */}
-          <Link href={first.href} className={`${styles.firstTodo} ${first.type === "overdue_receipts" ? styles.urgent : ""}`}>
+          <Link href={first.href} data-tour="dashboard-todo" className={`${styles.firstTodo} ${first.type === "overdue_receipts" ? styles.urgent : ""}`}>
             <span className={styles.todoText}>
               <span className={styles.todoKicker}>먼저 할 일{first.type === "overdue_receipts" && <strong> · 지연</strong>}</span>
               <strong className={styles.todoTitle}>{todoText(first)[0](won(first.count))}</strong>
@@ -143,7 +143,7 @@ export default function Page() {
       )}
 
       {/* 항목마다 흰 카드 한 장. 카드 안 제목(h2)은 위 여백을 없앤다 */}
-      <div style={S.sectionCard}>
+      <div style={S.sectionCard} data-tour="dashboard-shortage">
         <h2>발주 검토가 필요한 품목 ({won(shortage.count)}개)</h2>
         {shortage.count === 0 ? (
           productTotal === 0 ? <p style={S.empty}>등록한 품목이 없습니다.</p> : (
@@ -219,7 +219,7 @@ export default function Page() {
         </section>
       )}
 
-      <section style={S.sectionCard}>
+      <section style={S.sectionCard} data-tour="dashboard-review">
         <h2>재고 점검</h2>
         {over.count === 0 && dead.count === 0 ? <p style={S.hint}>현재 기준으로 점검할 재고가 없습니다.</p> : (
           <>

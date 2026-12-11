@@ -241,7 +241,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group
     <section>
       <div style={S.detailHeader}><h1 ref={inventoryTitle} tabIndex={-1}>재고 현황</h1><div style={{ display: "flex", gap: "var(--space-sm)", flexWrap: "wrap" }}><Link href={ADJUSTMENT_HREF} style={S.linkButtonGhost}>실사 조정</Link><ExportButton path="/stock/export" query={stock.exportQuery} summary={stock.meta ? `품목 ${stock.meta.total}건` : null} /></div></div>
       {/* 기존 목록 검색창과 비활성 포함을 재고 API에 연결한다. */}
-      <ListControls placeholder="품목명·SKU·옵션 검색" onSearch={searchStock} searchInput={{ value: searchText, onChange: setSearchText, maxLength: 100 }}
+      <ListControls tour="inventory-filter" placeholder="품목명·SKU·옵션 검색" onSearch={searchStock} searchInput={{ value: searchText, onChange: setSearchText, maxLength: 100 }}
         includeInactive={stock.includeInactive} onToggleInactive={stock.toggleInactive}
         tableFilter={(
           <select aria-label="재고 상태" value={status} onChange={(e) => { setStatus(e.target.value); stock.setPage(1); }} style={{ maxWidth: "100%" }}>
@@ -251,7 +251,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group
         )} />
       {group && <GroupSummary group={group} rows={stockReady && !stock.error ? stock.rows : null} total={stock.meta?.total ?? null} />}
       {stockReady && <ErrorText error={stock.error} />}{/* 현재 조건에서 난 오류만 보여준다. */}
-      <div className="table-box">
+      <div className="table-box" data-tour="inventory-table">
       {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}
       <table style={S.table} className="card-table" role="table" aria-label="재고 현황">
         <thead role="rowgroup">

@@ -259,7 +259,7 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
 
   return (
     <form onSubmit={submit} onKeyDown={onFormKey}>
-      <div className="form-compact field-form" style={{ ...S.formGrid, alignItems: "flex-end" }}>{/* 라벨이 두 줄로 꺾여도 입력 칸 아래선을 맞춘다 */}
+      <div className="form-compact field-form" data-tour="po-supplier" style={{ ...S.formGrid, alignItems: "flex-end" }}>{/* 라벨이 두 줄로 꺾여도 입력 칸 아래선을 맞춘다 */}
         {order ? (
           <Field label="공급업체 (바꿀 수 없음)" short="공급업체" className="field-half">
             <input value={order.supplier_name} disabled title="다른 업체는 새 발주서로 작성하세요" />
@@ -295,7 +295,7 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
 
       {cost.cleared && <p role="status" style={S.hint}>통화를 바꿔서 품목 단가를 비웠습니다. 새 통화의 단가를 다시 입력해 주세요.</p>}
       {fx && <p style={S.hint}>외화 발주: 줄에는 외화 금액만 보이고, 원화는 아래 총액에서 환율로 환산해 예상으로 보여 줍니다. 환율은 승인하면 고정됩니다(승인 전까지 비워 둘 수 있습니다).</p>}
-      <div className="table-box">
+      <div className="table-box" data-tour="po-lines">
       <table style={S.table}>
         <thead>
           <tr style={S.headRow}><th>품목*</th><th style={S.num}>수량*</th><th style={S.num}>단가({fx ? currency : "원"})*</th><th></th></tr>
@@ -418,7 +418,7 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
         <p style={{ ...S.hint, marginBottom: 0 }}>예상 원가 = 품목 원화 합계 + 운송비 + 부대비용</p>
       </section>
 
-      <p style={{ ...S.buttons, marginTop: "var(--space-md)" }}>
+      <p data-tour="po-save" style={{ ...S.buttons, marginTop: "var(--space-md)" }}>
         <button ref={saveButton} type="submit" disabled={busy} onClick={(e) => { if (blockEmptyQuantity()) e.preventDefault(); }}>{busy ? "저장 중…" : order ? "변경 저장" : "초안 저장"}</button>
         <Link href={order ? `/purchase-orders/${order.id}` : "/purchase-orders"} style={S.linkButtonGhost}>{order ? "발주서 상세로 돌아가기" : "발주 목록"}</Link>
       </p>

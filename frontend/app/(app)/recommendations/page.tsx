@@ -179,7 +179,7 @@ function Recommendations({ productId }: { productId: number | null }) {
 
       {/* 선택 요약과 작업 버튼은 표의 가로 스크롤 밖에 둔다 */}
       {items.length > 0 && (
-        <form style={{ ...S.toolbar, alignItems: "center" }} onSubmit={(e) => { e.preventDefault(); void createDrafts(); }}>
+        <form data-tour="reco-make" style={{ ...S.toolbar, alignItems: "center" }} onSubmit={(e) => { e.preventDefault(); void createDrafts(); }}>
           {/* 모든 추천 품목에 초안이 있으면 버튼이 잠긴 이유를 안내한다 */}
           {allInDraft ? <span role="status" style={S.hint}>추천 품목이 모두 초안에 들어 있습니다.</span>
             : <span role="status" style={S.num}>{selected.length}품목 선택 · 공급업체 {supplierCount}곳</span>}
@@ -192,7 +192,7 @@ function Recommendations({ productId }: { productId: number | null }) {
       )}
 
       {items.length === 0 ? <p style={S.empty}>{productId === null ? "지금 발주가 필요한 품목이 없습니다." : "선택한 품목은 현재 발주 추천 대상이 아닙니다."}</p> : (
-        <div className="table-box">
+        <div className="table-box" data-tour="reco-list">
           {/* 좁은 화면에서는 이 상자 안에서만 가로로 스크롤한다 */}
           {/* 휴대폰에서는 CSS 가 같은 표를 카드로 바꾼다. 표 의미가 사라지지 않게 role 을 직접 달아 둔다 */}
           <table style={S.table} className={styles.cards} role="table" aria-label="발주 추천 품목">

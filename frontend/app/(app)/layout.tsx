@@ -7,6 +7,7 @@ import { ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "r
 import { ApiError, api } from "../lib/api"; // 공통 API 호출 함수·오류 종류
 import { Toc } from "../lib/chat"; // 안내 챗봇 목차 모양
 import { ChatPopup } from "../lib/chat-popup"; // 안내 챗봇 플로팅 버튼과 팝업
+import { ScreenTour, TourButton } from "../lib/screen-tour-card"; // 화면별 첫 방문 안내 카드와 앱바의 "화면 안내" 버튼
 import { Me, MeContext, NOTICE_KEY, ROLE_LABEL } from "../lib/me"; // 내 정보 모양·공유 상자·역할 이름
 import { S } from "../lib/styles"; // 화면 공통 스타일
 import { ToastProvider } from "../lib/toast"; // 성공 알림 토스트 (화면 어디서나 useToast 로 부른다)
@@ -233,6 +234,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <Suspense fallback="Cloud SCM"><CurrentTitle /></Suspense>
               {/* 주소를 읽는 부품은 Suspense 로 감싸야 Next.js 16 빌드가 된다 */}
             </span>
+            <Suspense fallback={null}><TourButton /></Suspense>
           </div>
           )}
           {/* 모바일 앱바: 56px 한 줄 (햄버거 + 현재 화면 이름). 데스크톱에서는 숨긴다 */}
@@ -240,6 +242,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <header className="desktop-topbar" style={S.topbar}>
             <UserSummary me={me} />
             {/* 내 이름·회사명·역할 */}
+            <Suspense fallback={null}><TourButton /></Suspense>
             <button type="button" onClick={logout}>
               로그아웃
             </button>
@@ -261,6 +264,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
       {chatReady && toc && (
         <ChatPopup items={toc.items} tocPending={remoteToc === null} menuOpen={menuOpen} />
       )}
+      {me && !me.must_change_password && <Suspense fallback={null}><ScreenTour /></Suspense>}
     </MeContext.Provider>
     </ToastProvider>
   );
