@@ -10,7 +10,9 @@ import { useConfirmedPost } from "../../lib/confirmed-post"; // 멱등 키 (#190
 import { Field } from "../../lib/field"; // 모바일에서 라벨이 테두리에 걸리는 입력 항목
 import { ExportButton } from "../../lib/export-button"; // 내보내기 (#191)
 import { DensityToggle } from "../../lib/density-toggle"; // 표 간격 넓게/촘촘하게 (#440)
-import { replaceQuery } from "../../lib/url-query"; // 상태·검색어·비활성 포함을 주소에 담는다 (#452)
+import { replaceQuery } from "../../lib/url-query"; // 상태·검색어·비활성 포함·정렬을 주소에 담는다 (#452, #456)
+import { SortHeader } from "../../lib/sort-header"; // 누르면 정렬되는 머리 칸 (지시서 6장 C)
+import { parseSort, sortParam, type Sort } from "../../lib/table-sort"; // 정렬 규칙
 import { ErrorText, ListControls, Pager, useList } from "../../lib/list"; // 목록 공통 부품
 import { CHANNEL_LABEL, TYPE_LABEL } from "../../lib/movement-form"; // 유형 이름
 import { STOCK_BADGE, StatusBadge } from "../../lib/status-badge"; // 색 + 글자 + 아이콘 상태 배지
@@ -88,6 +90,8 @@ export default function Page() {
 
 // 주소의 status 를 읽어 목록 부품에 넘긴다. key 를 status 로 주어, 화면이 열린 채(Next.js 가 보관한 화면) 다른 status 링크로 다시 들어와도
 // 목록 부품을 새로 만들어 초기값이 다시 적용되게 한다 (useState 초기값은 처음 만들 때 한 번만 쓰인다)
+const STOCK_SORT_KEYS = ["current_stock", "in_transit", "safety_stock", "stock_value"] as const; // 서버가 정렬하는 숫자 열 (그 밖은 서버가 422)
+
 function Inventory() {
   const params = useSearchParams();
   const asked = params.get("status") ?? ""; // 주소로 받은 상태 (예: /inventory?status=SHORTAGE → "SHORTAGE")
@@ -98,18 +102,19 @@ function Inventory() {
   const group = (params.get("group") ?? "").trim().toUpperCase().slice(0, 50); // 품목 화면의 그룹 코드 링크 (예: /inventory?group=TS-BASIC)
   const q = (params.get("q") ?? "").trim().slice(0, 100); // 저장된 보기의 검색어 (#452)
   const inactive = params.get("include_inactive") === "true"; // 저장된 보기의 비활성 포함
+  const sort = parseSort(params.get("sort"), STOCK_SORT_KEYS); // 정렬도 상태처럼 주소가 원본 (#456)
   // 상태·검색어·비활성 포함은 화면이 직접 주소를 고치므로 key 에 넣지 않는다(넣으면 고칠 때마다 화면을 새로 만들어 입력 초점을 잃는다)
   // shortcut: 화면이 열린 채 다른 q 링크로 들어오면 검색어는 그대로다. 그런 링크가 생기면 q 도 상태처럼 주소에서 바로 읽는다
   return <InventoryBody key={JSON.stringify([historyId, from, to, group])}
-    status={initial} initialQ={q} initialInactive={inactive} historyId={historyId} initialFrom={from} initialTo={to} group={group} />;
+    status={initial} sort={sort} initialQ={q} initialInactive={inactive} historyId={historyId} initialFrom={from} initialTo={to} group={group} />;
 }
 
-function InventoryBody({ status, initialQ, initialInactive, historyId, initialFrom, initialTo, group }: {
-  status: string; initialQ: string; initialInactive: boolean; historyId: string; initialFrom: string; initialTo: string; group: string;
+function InventoryBody({ status, sort, initialQ, initialInactive, historyId, initialFrom, initialTo, group }: {
+  status: string; sort: Sort; initialQ: string; initialInactive: boolean; historyId: string; initialFrom: string; initialTo: string; group: string;
 }) {
   // status: 고른 상태 ("" 이면 전체). 주소가 원본이라 고르면 주소를 고치고, 대시보드 링크로 들어와도 바로 바뀐다
   // 상태·검색 결과를 한 쪽에 10품목씩. 그룹을 고르면 같은 상품의 옵션을 한 화면에 모아 보도록 100개까지
-  const stock = useList<Stock>("/stock", { status, page_size: group ? "100" : "10", include_value: "true", group_code: group }, true, { q: initialQ, includeInactive: initialInactive });
+  const stock = useList<Stock>("/stock", { status, sort: sortParam(sort), page_size: group ? "100" : "10", include_value: "true", group_code: group }, true, { q: initialQ, includeInactive: initialInactive });
   const [searchText, setSearchText] = useState(initialQ); // 검색창에 적는 값은 즉시 표시한다 (처음 값은 주소에서)
   const { q: appliedSearch, search: searchStock } = stock; // 현재 요청의 검색어와 검색 함수를 가져온다
   const waitingForSearch = searchText.trim() !== appliedSearch; // 입력을 적용하기 전에는 이전 결과를 숨긴다
@@ -121,7 +126,9 @@ function InventoryBody({ status, initialQ, initialInactive, historyId, initialFr
     return () => window.clearTimeout(timer); // 다시 입력하거나 화면을 닫으면 이전 타이머를 취소한다
   }, [waitingForSearch, searchStock, searchText]);
   const { setPage: setStockPage, includeInactive } = stock;
-  useEffect(() => setStockPage(1), [status, setStockPage]); // 상태가 바뀌면(고르거나 링크로 들어오거나) 1쪽부터 본다
+  useEffect(() => setStockPage(1), [status, sort?.key, sort?.desc, setStockPage]); // 상태·정렬이 바뀌면(고르거나 링크로 들어오거나) 1쪽부터 본다
+  // 정렬은 서버가 전체를 계산한 뒤 쪽을 나누기 전에 한다(지금 쪽 안이 아니라 전체 기준). 예) 현재고 큰 순 2쪽 = 전체 11~20번째
+  const onSort = (next: Sort) => replaceQuery({ sort: sortParam(next) });
   useEffect(() => {
     if (waitingForSearch) return; // 입력을 적용하기 전에는 주소를 고치지 않는다 (처음 열 때 주소의 q 를 지우지 않게)
     replaceQuery({ q: appliedSearch, include_inactive: includeInactive ? "true" : "" }); // 적용된 검색어·비활성 포함을 주소에 남긴다
@@ -268,7 +275,7 @@ function InventoryBody({ status, initialQ, initialInactive, historyId, initialFr
       {/* 휴대폰(729px 이하)에서는 CSS 가 같은 표를 카드로 바꾼다(#380). 표 의미가 사라지지 않게 role 을 직접 단다 */}
       <table style={S.table} className="card-table" role="table" aria-label="재고 현황">
         <thead role="rowgroup">
-          <tr style={S.headRow} role="row"><th role="columnheader">품목명</th><th role="columnheader">SKU</th><th role="columnheader" style={S.num}>현재고</th><th role="columnheader" style={S.num}>발주 진행 중</th><th role="columnheader" style={S.num}>안전재고</th><th role="columnheader" style={S.num}>재고 금액</th><th role="columnheader">상태</th></tr>
+          <tr style={S.headRow} role="row"><th role="columnheader">품목명</th><th role="columnheader">SKU</th><SortHeader label="현재고" col="current_stock" sort={sort} onSort={onSort} style={S.num} /><SortHeader label="발주 진행 중" col="in_transit" sort={sort} onSort={onSort} style={S.num} /><SortHeader label="안전재고" col="safety_stock" sort={sort} onSort={onSort} style={S.num} /><SortHeader label="재고 금액" col="stock_value" sort={sort} onSort={onSort} style={S.num} /><th role="columnheader">상태</th></tr>
         </thead>
         <tbody role="rowgroup">
           {stockReady && !stock.error && stock.rows.map((s) => { // 현재 검색의 결과만 표에 그린다

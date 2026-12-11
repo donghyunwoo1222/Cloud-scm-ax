@@ -261,3 +261,28 @@ def test_query_count_same_for_3_and_30_products(client, world, session, engine):
 
     for tag, path in enumerate((f"{STOCK}?page_size=100", f"{STOCK}?status=SHORTAGE&page_size=100", DASH)):
         assert count_queries(3, path, tag) == count_queries(30, path, tag), path  # tag: 경로마다 SKU 가 겹치지 않게
+
+
+# ----- #456 (지시서 6장 C-3): 재고 표 숫자 열 서버 정렬 -----
+def test_stock_sort_whole_company_before_paging(client, world, session):
+    """sort 가 있으면 전체를 계산해 정렬한 뒤 쪽을 자른다. 단가 없는 품목의 재고 금액(null)은 방향과 상관없이 맨 뒤."""
+    with_stock(session, world, "A50", 50)  # 재고 금액 50 × 1000 = 50,000
+    with_stock(session, world, "B200", 200)  # 200,000
+    free = with_stock(session, world, "C10", 10)
+    free.unit_cost = 0  # 단가 없음 → 재고 금액 null
+    with_stock(session, world, "OFF120", 120, is_active=False)  # 비활성(상태 없음)도 포함 조회면 정렬에 들어간다
+    with_stock(session, world, "FOREIGN999", 999, key="b")  # 다른 회사는 섞이지 않는다
+    session.commit()
+
+    def order(query):
+        return [r["sku"] for r in get(client, f"{STOCK}?{query}")["data"]]
+
+    assert order("sort=-current_stock") == ["B200", "A50", "C10"]  # 큰 순, 비활성 기본 숨김
+    assert order("sort=current_stock&include_inactive=true") == ["C10", "A50", "OFF120", "B200"]  # 작은 순
+    assert order("sort=-stock_value&include_value=true") == ["B200", "A50", "C10"]  # null 은 맨 뒤
+    assert order("sort=stock_value&include_value=true") == ["A50", "B200", "C10"]  # 작은 순에서도 맨 뒤
+    second = get(client, f"{STOCK}?sort=-current_stock&page_size=1&page=2")
+    assert [r["sku"] for r in second["data"]] == ["A50"] and second["meta"]["total"] == 3  # 2쪽 = 전체 2번째
+    assert order("sort=-current_stock&status=SHORTAGE") == ["A50", "C10"]  # 상태로 거른 뒤 정렬
+    login_as(client)
+    assert client.get(f"{STOCK}?sort=-unit_cost").status_code == 422  # 허용 밖 열
