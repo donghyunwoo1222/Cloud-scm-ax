@@ -65,11 +65,13 @@
   --font-sans: var(--font-noto-sans-kr), Pretendard, -apple-system, "Malgun Gothic", sans-serif;
 }
 
-/* 표 간격 "촘촘하게"(#440): <html data-density="compact"> 일 때. 휴대폰에서는 행 높이를 쓰지 않아 영향이 없다 */
-:root[data-density="compact"] {
-  --table-row-min: 36px;
-  --section-gap: 16px;
-  --card-pad: 16px;
+/* 표 간격 "촘촘하게"(#440): <html data-density="compact"> 일 때. 컴퓨터 화면에서만 적용해 휴대폰 간격은 그대로 둔다 */
+@media (min-width: 730px) {
+  :root[data-density="compact"] {
+    --table-row-min: 36px;
+    --section-gap: 16px;
+    --card-pad: 16px;
+  }
 }
 
 * {
