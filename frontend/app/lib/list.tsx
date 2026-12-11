@@ -72,6 +72,7 @@ export function ListControls({
   onToggleInactive, // 비활성 포함 바꾸기
   tableFilter, // 검색과 비활성 사이에 넣을 표 필터
   searchInput, // 부모가 검색 입력과 지우기를 직접 관리할 때 사용한다
+  tour, // 화면 안내(screen-tour)가 강조할 대상 이름 (data-tour 속성으로만 쓴다)
 }: {
   placeholder?: string;
   includeInactive?: boolean;
@@ -79,6 +80,7 @@ export function ListControls({
   onToggleInactive?: (value: boolean) => void;
   tableFilter?: ReactNode; // 필터를 넘긴 화면에서만 표 도구막대 스타일을 쓴다
   searchInput?: { value: string; onChange: (value: string) => void; maxLength: number }; // 입력값·변경 함수·글자 수 상한
+  tour?: string;
 }) {
   const [text, setText] = useState(""); // 부모가 관리하지 않는 화면의 검색 입력
   const value = searchInput?.value ?? text; // 관리 주체에 맞는 값을 사용한다
@@ -89,7 +91,7 @@ export function ListControls({
   }
 
   return (
-    <form onSubmit={submit} style={tableFilter ? S.tableToolbar : S.searchBar}>
+    <form onSubmit={submit} data-tour={tour} style={tableFilter ? S.tableToolbar : S.searchBar}>
       {onSearch && (
         <>
           {/* 재고 화면은 입력을 받아 지연 검색하고 다른 화면은 기존 제출 방식으로 검색한다. */}

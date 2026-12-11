@@ -1,0 +1,59 @@
+/* 화면별 첫 방문 안내. 색·간격은 globals.css 의 토큰만 쓴다 */
+
+/* 현재 단계의 대상 (screen-tour-card.tsx 가 클래스를 붙였다 뗀다). 화면을 어둡게 덮지 않는다 */
+.active {
+  outline: 3px solid var(--color-primary);
+  outline-offset: 4px;
+  scroll-margin-top: 88px; /* 맨 위로 올릴 때 위쪽 앱바에 가리지 않게 (아래 안내 카드와 겹치지 않게 위로 올린다) */
+}
+
+/* 안내 카드: 챗봇 버튼 바로 위 오른쪽 아래. 챗봇 변수는 .chat-popup 안에서만 정의돼 같은 값을 대체값으로 둔다 */
+.card {
+  position: fixed;
+  right: var(--chat-right, max(20px, env(safe-area-inset-right)));
+  bottom: calc(var(--chat-bottom, max(20px, env(safe-area-inset-bottom))) + var(--chat-fab-size, 56px) + var(--chat-gap, 12px));
+  z-index: 34; /* 챗봇 패널(35)·드로어보다 아래 */
+  width: 360px;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+  padding: var(--space-md);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm), 0 0 24px rgb(30 41 59 / 16%);
+}
+
+/* 대상이 화면 아래쪽에 있을 때: 위쪽 앱바 바로 아래로 */
+.top {
+  top: calc(var(--app-bar-height, 56px) + var(--space-sm));
+  bottom: auto;
+}
+
+.count { margin: 0; color: var(--color-muted-foreground); font-size: var(--text-sm); }
+.title { margin: var(--space-xs) 0 var(--space-sm); font-size: var(--text-lg); }
+.body { margin: 0 0 var(--space-sm); }
+.terms { margin: 0 0 var(--space-sm); padding: var(--space-sm); background: var(--color-muted); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.terms div + div { margin-top: var(--space-xs); }
+.terms dt { font-weight: 700; }
+.terms dd { margin: 0; }
+.chatHint { margin: 0 0 var(--space-sm); font-size: var(--text-sm); color: var(--color-muted-foreground); }
+.foot { margin: var(--space-sm) 0 0; font-size: var(--text-sm); color: var(--color-muted-foreground); }
+
+.actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); }
+.skip { margin-inline-end: auto; border-color: transparent; background: transparent; text-decoration: underline; }
+
+/* 앱바의 "화면 안내" 글자 버튼 */
+.help { display: inline-flex; align-items: center; gap: var(--space-xs); min-height: var(--control-min); margin-inline-start: auto; white-space: nowrap; }
+.mark {
+  display: inline-grid; place-items: center; width: 1.25em; height: 1.25em;
+  border: 1.5px solid currentColor; border-radius: 50%; font-size: var(--text-sm); font-weight: 700; line-height: 1;
+}
+
+/* 챗봇 사용법 맨 위의 "지금 화면" 줄 */
+.chatLink { margin: 0 0 var(--space-sm); font-size: var(--text-sm); }
+
+/* 휴대폰: 화면 폭 전체, 챗봇 버튼 위 */
+@media (max-width: 729px) {
+  .card { left: 16px; right: 16px; width: auto; }
+}
