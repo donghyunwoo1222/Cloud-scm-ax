@@ -1,7 +1,8 @@
 "use client"; // 목록·폼을 다루는 화면이라 브라우저에서 실행
 
 import Link from "next/link"; // 공급업체와 첫 입고로 이동한다.
-import { FormEvent, useEffect, useRef, useState } from "react"; // 폼 제출, 처음 한 번 실행, 상태
+import { useSearchParams } from "next/navigation"; // 주소의 ?sort= 읽기 (#456)
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react"; // 폼 제출, 주소 읽는 부품 감싸기, 처음 한 번 실행, 상태
 
 import { api, apiListAll } from "../../lib/api"; // 공통 API 호출 함수
 import { Field } from "../../lib/field"; // 모바일에서 라벨이 테두리에 걸치는 입력 항목
@@ -14,6 +15,9 @@ import { StatusBadge } from "../../lib/status-badge"; // 색 + 글자 + 아이�
 import { useToast } from "../../lib/toast"; // 성공 알림 토스트
 import { useSubmitLock } from "../../lib/submit-lock"; // 중복 클릭 잠금
 import { S, bodyRow } from "../../lib/styles"; // 화면 공통 스타일
+import { SortHeader } from "../../lib/sort-header"; // 누르면 정렬되는 머리 칸 (지시서 6장 C)
+import { parseSort, sortParam, type Sort } from "../../lib/table-sort"; // 정렬 규칙
+import { replaceQuery } from "../../lib/url-query"; // 정렬을 주소에 담는다 (#452 와 같은 방식)
 
 type SupplierOption = { id: number; name: string; lead_time_days: number; is_active: boolean }; // 활성·비활성 공급업체 선택지
 
@@ -54,9 +58,21 @@ function changedFields(next: ReturnType<typeof toBody>, before: ReturnType<typeo
 }
 
 // 품목 화면 (주소 /products): 목록 + 등록·수정 폼 + 비활성·다시 활성
-export default function ProductsPage() {
+const PRODUCT_SORT_KEYS = ["unit_cost", "safety_stock", "lead_time"] as const; // 서버가 정렬하는 숫자 열 (그 밖은 서버가 422)
+
+// 주소(?sort=)를 읽으려면 Suspense 로 감싸야 한다 (Next.js 규칙)
+export default function Page() {
+  return <Suspense fallback={<section><h1>품목</h1><p>불러오는 중…</p></section>}><ProductsPage /></Suspense>;
+}
+
+function ProductsPage() {
   const [supplierId, setSupplierId] = useState(""); // 품목 목록에서 선택한 기본 공급업체, 빈 값이면 전체
-  const list = useList<Product>("/products", { default_supplier_id: supplierId }); // 검색·활성·업체 조건을 서버 쪽 나누기에 함께 보낸다
+  const sort = parseSort(useSearchParams().get("sort"), PRODUCT_SORT_KEYS); // 주소가 원본: 즐겨찾기로 열어도 같은 정렬
+  const onSort = (next: Sort) => replaceQuery({ sort: sortParam(next) }); // 주소만 고친다
+  // 정렬은 서버가 쪽을 나누기 전에 한다(지금 쪽 안이 아니라 전체 기준). 예) 단가 큰 순 2쪽 = 전체 21~40번째
+  const list = useList<Product>("/products", { default_supplier_id: supplierId, sort: sortParam(sort) }); // 검색·활성·업체·정렬 조건을 서버 쪽 나누기에 함께 보낸다
+  const { setPage: setListPage } = list;
+  useEffect(() => setListPage(1), [sort?.key, sort?.desc, setListPage]); // 정렬을 바꾸면 1쪽부터
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]); // 목록 필터에 쓸 활성·비활성 공급업체
   const [form, setForm] = useState<Form>(EMPTY); // 폼 입력값
   const [editing, setEditing] = useState<Product | null>(null); // 수정 중인 품목 (null 이면 새 등록)
@@ -239,7 +255,7 @@ export default function ProductsPage() {
       <table style={{ ...S.table, marginTop: 0 }}>
         <thead>
           <tr style={S.headRow}>
-            <th>SKU</th><th>품목명</th><th>옵션</th><th>단위</th><th style={S.num}>단가</th><th style={S.num}>안전재고</th><th>기본 공급업체</th><th style={S.num}>리드타임</th><th>상태</th>
+            <th>SKU</th><th>품목명</th><th>옵션</th><th>단위</th><SortHeader label="단가" col="unit_cost" sort={sort} onSort={onSort} style={S.num} /><SortHeader label="안전재고" col="safety_stock" sort={sort} onSort={onSort} style={S.num} /><th>기본 공급업체</th><SortHeader label="리드타임" col="lead_time" sort={sort} onSort={onSort} style={S.num} /><th>상태</th>
           </tr>
         </thead>
         <tbody>

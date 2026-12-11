@@ -39,19 +39,31 @@ def filter_product_search(stmt: Select, q: str | None, group_code: str | None = 
     ))
 
 
+SORT_COLUMNS = {"unit_cost": Product.unit_cost, "safety_stock": Product.safety_stock, "lead_time": Supplier.lead_time_days}  # 품목 표에서 정렬할 수 있는 숫자 열 (#456)
+
+
 def list_products(
     company_id: int, db: Session, page: PageParams, include_inactive: bool, q: str | None,
     *, default_supplier_id: int | None = None,  # 기본 공급업체를 지정한 호출만 필터를 적용한다
     group_code: str | None = None,  # 그룹 코드를 지정한 호출만 정확 일치 필터를 적용한다
+    sort: str | None = None,  # 숫자 열 정렬 (#456). 예) "-unit_cost" 단가 큰 순, "lead_time" 리드타임 작은 순. 없으면 최신순
 ) -> tuple[list, dict]:
-    """우리 회사 품목 목록. 최신순, 기본은 활성만, q 는 SKU·품목명·그룹 코드·옵션 부분 일치(대소문자 무시)."""
+    """우리 회사 품목 목록. 최신순(또는 sort), 기본은 활성만, q 는 SKU·품목명·그룹 코드·옵션 부분 일치(대소문자 무시).
+
+    정렬은 쪽을 나누기 전에 DB 가 한다. 예) 품목 45개를 단가 큰 순으로 20개씩 → 2쪽은 전체 21~40번째. 같은 값끼리는 최신순.
+    """
     stmt = scoped(company_id, Product)  # 회사 조건이 붙은 시작점
     if default_supplier_id is not None:  # 공급업체가 선택됐으면
         stmt = stmt.where(Product.default_supplier_id == default_supplier_id)  # 쪽을 자르기 전에 업체에 속한 품목만 남긴다
     if not include_inactive:  # 비활성 포함을 요청하지 않았으면
         stmt = stmt.where(Product.is_active.is_(True))  # 활성만
     stmt = filter_product_search(stmt, q, group_code)  # 쪽을 나누기 전에 기존 품목 검색 조건을 적용한다
-    stmt = stmt.order_by(Product.created_at.desc(), Product.id.desc())  # 최신순
+    if sort:
+        column = SORT_COLUMNS[sort.lstrip("-")]  # 허용 목록은 API 가 검사한다 (그 밖은 422)
+        if sort.lstrip("-") == "lead_time":  # 리드타임은 기본 공급업체 표에 있다 (품목마다 업체는 꼭 하나)
+            stmt = stmt.join(Supplier, Supplier.id == Product.default_supplier_id)
+        stmt = stmt.order_by(column.desc() if sort.startswith("-") else column.asc())  # 고른 열 먼저
+    stmt = stmt.order_by(Product.created_at.desc(), Product.id.desc())  # 최신순 (정렬이 있으면 같은 값끼리의 순서)
     return paginate(db, stmt, page)  # 한 쪽 + meta
 
 

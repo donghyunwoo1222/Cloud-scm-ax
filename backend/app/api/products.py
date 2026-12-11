@@ -19,6 +19,7 @@ from app.services import export  # 목록 내보내기 (#191)
 from app.services import products as products_service  # 업무 규칙
 
 router = APIRouter(prefix="/products")  # 이 파일의 경로는 모두 /products 로 시작
+ProductSort = Literal["unit_cost", "-unit_cost", "safety_stock", "-safety_stock", "lead_time", "-lead_time"]  # 품목 표 정렬 허용 목록 (#456)
 
 
 def out(product: Product, supplier: Supplier) -> dict:
@@ -50,9 +51,10 @@ def list_products(
     q: Annotated[str | None, Query(max_length=100)] = None,  # SKU·품목명·그룹 코드·옵션 검색어
     default_supplier_id: QueryId = None,  # 선택한 기본 공급업체 번호
     group_code: Annotated[str | None, Query(max_length=50)] = None,  # 그룹 코드 정확 일치 (대소문자 무시)
+    sort: Annotated[ProductSort | None, Query()] = None,  # 숫자 열 정렬 (#456). 앞에 - 면 큰 순, 그 밖의 값은 422
 ) -> dict:
     rows, meta = products_service.list_products(
-        user.company_id, db, page, include_inactive, q, default_supplier_id=default_supplier_id, group_code=group_code,  # 회사는 토큰에서, 업체는 필터에서 읽는다
+        user.company_id, db, page, include_inactive, q, default_supplier_id=default_supplier_id, group_code=group_code, sort=sort,  # 회사는 토큰에서, 업체는 필터에서 읽는다
     )
     suppliers = products_service.suppliers_of(user.company_id, db, rows)  # 기본 공급업체를 한 번에
     return {"data": [out(p, suppliers[p.default_supplier_id]) for p in rows], "meta": meta}
