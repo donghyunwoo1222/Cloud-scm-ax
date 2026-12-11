@@ -14,6 +14,7 @@ from tests.test_recommendations import (  # 추천 테스트와 같은 준비 �
     OLD,
     TODAY,
     add_move,
+    add_po,
     add_product,
 )
 from tests.test_supplier_performance import (
@@ -228,3 +229,50 @@ def test_chat_tool_shows_same_items_and_sends_nothing_back(client, world, sessio
                                  "observed": api["items"][0]["observed"], "action": api["items"][0]["action"]}
     for _system, user in llm_client.calls:
         assert "현재고 0개" not in user and "CT-1" not in user
+
+
+# ----- 전문가가 오해할 수 있는 조합 (#435 리뷰) -----
+
+def test_stockout_covered_by_incoming_order_is_medium_check_delivery(client, world, session):
+    """현재고 0이지만 발주함 500개가 오는 중 → 가용 500 > 재주문점 70 이라 추천이 없다. 품절(높음)·"초안 만들기" 대신 납기 확인(중간)."""
+    p = add_product(session, world, "SC-1")
+    add_move(session, world, p, "RECEIPT", "IN", 300, OLD)
+    add_move(session, world, p, "SALE", "OUT", 300, 1)
+    add_po(session, world, "PO-SC-1", "ORDERED", p, 500)
+    session.commit()
+    i = find(get(client), "STOCKOUT", "SC-1")
+    assert i["severity"] == "MEDIUM" and i["link"] == "/purchase-orders"
+    assert "발주 진행 중 500개" in i["observed"] and "초안" not in i["action"] and "납기" in i["action"]
+
+
+def test_stockout_suspected_skipped_when_reorder_is_coming(client, world, session):
+    """품절 의심(30일 판매 0 + 재고 0)이어도 이미 발주함 수량이 오는 중이면 진단하지 않는다."""
+    p = add_product(session, world, "SC-2")
+    add_move(session, world, p, "RECEIPT", "IN", 10, 80)
+    add_move(session, world, p, "SALE", "OUT", 10, 50)
+    add_po(session, world, "PO-SC-2", "ORDERED", p, 200)
+    session.commit()
+    assert find(get(client), "STOCKOUT", "SC-2") is None
+
+
+def test_safety_low_needs_spread_sales_and_not_with_overstock(client, world, session):
+    """하루에 몰린 판매 한 번(제안이 크게 부풀음)과 과잉재고 품목에는 '안전재고를 올려라'를 내지 않는다."""
+    bulk = add_product(session, world, "SB-1")
+    add_move(session, world, bulk, "RECEIPT", "IN", 1000, OLD)
+    add_move(session, world, bulk, "SALE", "OUT", 300, 1)  # 판매한 날 1일
+    over = alternating_sales(session, world, "SB-2", 20)  # 제안 37 > 20 인 품목에
+    add_move(session, world, over, "RECEIPT", "IN", 2000, 65)  # 재고를 크게 더해 과잉(200 + 2000 ≥ 일평균 10 × 90)
+    session.commit()
+    data = get(client)
+    assert find(data, "SAFETY_LOW", "SB-1") is None
+    assert find(data, "OVERSTOCK", "SB-2") is not None and find(data, "SAFETY_LOW", "SB-2") is None
+
+
+def test_demand_down_not_reported_when_out_of_stock(client, world, session):
+    """재고가 0이라 최근 7일 판매가 없는 것은 수요 감소로 보지 않는다(품절만 낸다)."""
+    p = add_product(session, world, "SD-1")
+    add_move(session, world, p, "RECEIPT", "IN", 60, OLD)
+    add_move(session, world, p, "SALE", "OUT", 60, 8)  # 8일 전에 다 팔려 재고 0, 최근 7일 판매 0
+    session.commit()
+    data = get(client)
+    assert find(data, "STOCKOUT", "SD-1") is not None and find(data, "DEMAND_DOWN", "SD-1") is None

@@ -11,6 +11,7 @@ import styles from "./page.module.css"; // 재고 점검과 같은 목록 모양
 type Insight = {
   code: string; severity: "HIGH" | "MEDIUM" | "LOW"; target: string;
   observed: string; basis: string; action: string; link: string; // 관찰(측정값) · 기준 · 제안 · 고칠 화면
+  product_id: number | null; supplier_id: number | null; // 대상 번호 (목록 key 용)
 };
 const SEVERITY: Record<Insight["severity"], string> = { HIGH: "높음", MEDIUM: "중간", LOW: "낮음" }; // 색이 아니라 글자로 구분한다
 const PREVIEW = 5; // 처음 보여 줄 줄 수
@@ -38,7 +39,7 @@ export function InsightsCard() {
           <>
             <ul className={styles.reviewList} id="insights-list">
               {shown.map((i) => (
-                <li key={`${i.code}-${i.target}`}>
+                <li key={`${i.code}-${i.product_id ?? ""}-${i.supplier_id ?? ""}`}>
                   <p><strong>[{SEVERITY[i.severity]}]</strong> {i.target}</p>
                   <p>{i.observed}</p>
                   <p>{i.action} <Link href={i.link}>화면에서 고치기</Link></p>

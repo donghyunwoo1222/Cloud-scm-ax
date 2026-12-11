@@ -33,7 +33,7 @@ DEMAND_SHORT_DAYS = 7  # 최근 판매 흐름을 보는 기간 (오늘 포함 7�
 DEMAND_CHANGE_RATIO = 2  # 7일 일평균이 30일 일평균의 2배 이상이면 급증, 절반 이하면 급감 (임시값)
 DEMAND_MIN_SALES_30D = 30  # 30일 판매가 이보다 적으면 비율이 크게 흔들려 진단하지 않는다 (임시값, 일평균 1개)
 DEMAND_MIN_HISTORY_DAYS = 30  # 첫 기록 후 30일이 안 되면 30일 평균이 아직 없다
-DEMAND_MIN_SALE_DAYS = 3  # 급증은 최근 7일 중 판매가 있던 날이 3일 이상일 때만 (큰 주문 한 번은 흐름이 아니다, 임시값)
+MIN_SALE_DAYS = 3  # 판매한 날이 이보다 적으면(큰 주문 한두 번) 흐름·변동으로 보지 않는다. 급증은 최근 7일, 안전재고는 최근 60일 기준 (임시값)
 LATE_RATE = 0.8  # 납기 준수율이 이보다 낮으면 진단 (임시값)
 MOQ_EXCESS_RATIO = 2  # 최소 주문량 때문에 필요량의 2배 이상을 사게 되면 진단 (임시값)
 
@@ -69,20 +69,28 @@ def _product_items(company_id: int, db: Session, today: date) -> list[dict]:
             out.append(_item(code, severity, _label, observed, basis, action, link, product_id=_pid))
 
         if isinstance(result, Excluded):
-            if result.code == "NO_SALES_30D" and stock <= 0 and ever_sold.get(product.id, 0) > 0:  # 추천 화면의 품절 의심과 같은 조건
+            # 추천 화면의 품절 의심과 같은 조건. 이미 다시 주문해 오는 중(발주함 미입고)이면 할 일이 없어 내지 않는다
+            if result.code == "NO_SALES_30D" and stock <= 0 and transit <= 0 and ever_sold.get(product.id, 0) > 0:
                 add("STOCKOUT", "HIGH", f"최근 30일 판매 0{unit}, 현재고 0{unit}",
                     "예전에는 팔렸는데 재고가 없어 판매가 멈췄을 수 있습니다",
                     "계속 팔 품목이면 발주하세요. 추천은 판매가 없어 수량을 계산하지 않습니다", "/recommendations")
             continue
         avg = result.avg_daily_sales  # 분수 (예: 7/30)
-        if stock <= 0:
-            add("STOCKOUT", "HIGH", f"현재고 0{unit}, 발주 진행 중 {transit}{unit}, 최근 30일 일평균 {_one(avg)}{unit}",
-                "판매가 있는데 재고가 0입니다", "발주 추천에서 초안을 만들거나 진행 중 발주의 납기를 확인하세요", "/recommendations")
+        observed_out = f"현재고 0{unit}, 발주 진행 중 {transit}{unit}, 최근 30일 일평균 {_one(avg)}{unit}"
+        if stock <= 0 and result.recommended_quantity is not None:  # 품절이고 오는 수량으로도 모자라 추천 대상
+            add("STOCKOUT", "HIGH", observed_out, "판매가 있는데 재고가 0이고 오는 수량으로도 재주문점에 못 미칩니다",
+                "발주 추천에서 초안을 만드세요", "/recommendations")
+        elif stock <= 0:  # 품절이지만 발주함 수량이 재주문점을 넘어 추가 발주는 추천하지 않는다
+            add("STOCKOUT", "MEDIUM", observed_out, "재고는 0이지만 오는 수량이 재주문점 이상이라 추가 발주는 필요 없습니다",
+                "입고 전까지는 팔 재고가 없습니다. 진행 중 발주의 납기를 확인하고 늦으면 독촉하세요", "/purchase-orders")
+        overstock = is_overstock(stock, result)
         suggestion = suggest_safety_stock(today, first_days.get(product.id), daily[product.id], supplier.lead_time_days)
-        if not isinstance(suggestion, Excluded) and suggestion > product.safety_stock:
+        spread_days = sum(1 for qty in daily[product.id].values() if qty > 0)  # 최근 60일 중 판매한 날 수
+        # 몰린 판매 한두 번은 표준편차를 부풀리고, 과잉재고 품목에 "안전재고를 올려라"는 "발주를 줄여라"와 부딪힌다
+        if not isinstance(suggestion, Excluded) and suggestion > product.safety_stock and spread_days >= MIN_SALE_DAYS and not overstock:
             add("SAFETY_LOW", "MEDIUM", f"안전재고 {product.safety_stock}{unit}, 판매 변동 기준 제안 {suggestion}{unit}",
                 "제안 = 올림(1.65 × 최근 60일 일별 판매 표준편차 × √리드타임), 서비스 수준 95%",
-                f"판매가 들쭉날쭉해 지금 안전재고로는 품절 위험이 있습니다. 품목에서 안전재고를 {suggestion}{unit} 안팎으로 올리는 것을 검토하세요",
+                f"최근 60일 판매 변동에 비해 안전재고가 작아 리드타임 중 품절 위험이 있습니다. 품목에서 안전재고를 {suggestion}{unit} 안팎으로 올리는 것을 검토하세요",
                 "/products")
         first = first_days.get(product.id)
         if first is not None and (today - first).days >= DEMAND_MIN_HISTORY_DAYS and avg * 30 >= DEMAND_MIN_SALES_30D:
@@ -91,14 +99,14 @@ def _product_items(company_id: int, db: Session, today: date) -> list[dict]:
             observed = f"최근 7일 일평균 {_one(avg7)}{unit}, 최근 30일 일평균 {_one(avg)}{unit} ({_one(ratio)}배)"
             sale_days = sum(1 for day, qty in daily[product.id].items()
                             if qty > 0 and (today - day).days < DEMAND_SHORT_DAYS)  # 최근 7일 중 판매가 있던 날 수
-            if ratio >= DEMAND_CHANGE_RATIO and sale_days >= DEMAND_MIN_SALE_DAYS:
-                add("DEMAND_UP", "MEDIUM", observed, f"7일 일평균이 30일 일평균의 {DEMAND_CHANGE_RATIO}배 이상, 최근 7일 중 판매한 날 {DEMAND_MIN_SALE_DAYS}일 이상",
+            if ratio >= DEMAND_CHANGE_RATIO and sale_days >= MIN_SALE_DAYS:
+                add("DEMAND_UP", "MEDIUM", observed, f"7일 일평균이 30일 일평균의 {DEMAND_CHANGE_RATIO}배 이상, 최근 7일 중 판매한 날 {MIN_SALE_DAYS}일 이상",
                     "추천은 30일 평균이라 늘어난 판매를 늦게 따라갑니다. 일시적인지 확인하고, 계속되면 추천보다 넉넉히 발주하거나 안전재고를 늘리세요",
                     "/sales-analytics")
-            elif ratio <= 1 / DEMAND_CHANGE_RATIO:
+            elif ratio <= 1 / DEMAND_CHANGE_RATIO and stock > 0:  # 재고가 0이라 못 판 것은 수요 감소가 아니다
                 add("DEMAND_DOWN", "LOW", observed, f"7일 일평균이 30일 일평균의 1/{DEMAND_CHANGE_RATIO} 이하",
                     "추천은 30일 평균이라 실제보다 많이 나올 수 있습니다. 발주 전에 판매 흐름을 확인하세요", "/sales-analytics")
-        if is_overstock(stock, result):
+        if overstock:
             add("OVERSTOCK", "LOW", f"현재고 {stock}{unit} = 최근 30일 일평균 {_one(avg)}{unit}의 {int(stock / avg)}일치",
                 f"{OVERSTOCK_DAYS}일치 이상이면 과잉재고", "다음 발주를 미루거나 줄이세요. 재고에 돈이 묶여 있습니다", "/inventory")
         needed = result.recommended_quantity
