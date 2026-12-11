@@ -12,6 +12,7 @@
   --color-muted-foreground: #4e5968; /* 보조 글자 (흰 바탕 7.1:1, 화면 바탕 6.5:1) */
   --color-border: #e5e8eb; /* 카드·표 구분선 */
   --color-border-strong: #848e9a; /* 입력칸·칩 테두리 (흰 바탕 3.3:1, 화면 바탕 3.0:1) */
+  --color-divider: #d1d6db; /* 장식선: 표 칸선·안내 띠·상자 테두리 (입력칸이 아니라 대비 기준 대상 아님, 입력칸은 위 border-strong) */
   --color-hover: #f4f6f8; /* 표 줄·메뉴에 마우스를 올렸을 때 */
   --color-selected: #e8f3ff; /* 체크한 줄, 지금 보고 있는 메뉴 */
   --color-link: #1b64da; /* 링크 글자 (흰 바탕 5.4:1, 화면 바탕 4.9:1) */
@@ -281,9 +282,9 @@ button.status-tip:hover:not(:disabled) {
   grid-auto-columns: minmax(0, 1fr);
   gap: 1px;
   margin: var(--space-md) 0 0;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
-  background: var(--color-border-strong);
+  background: var(--color-divider);
   overflow: hidden;
 }
 
@@ -624,16 +625,16 @@ tbody tr:hover {
 
 /* 데스크톱 표: 바깥 테두리와 칸 사이 세로선으로 칸을 나눠 숫자를 세로로 비교하기 쉽게 한다.
    모바일(730px 미만)은 표 대신 압축 행을 쓰거나 가로 스크롤이라 그대로 둔다.
-   기존 구분선 색(--color-border)은 세로선으로 쓰면 거의 안 보여서 한 단계 진한 기존 변수를 쓴다(새 색은 만들지 않는다) */
+   기존 구분선 색(--color-border)은 세로선으로 쓰면 거의 안 보여서 한 단계 진한 장식선(--color-divider)을 쓴다. 입력칸용 border-strong 은 3:1 이라 표에는 너무 진하다 */
 @media (min-width: 730px) {
   table {
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-divider);
     border-collapse: collapse;
   }
 
   th,
   td {
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-divider);
   }
 
   /* 칸선을 넣지 않는 표(대시보드의 발주 검토 품목): 예전처럼 줄 아래 선만 둔다 */
@@ -1309,7 +1310,7 @@ details.reason > p {
 .po-paper {
   background: #fff;
   color: #222;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-divider);
   padding: 22px 24px;
   font-size: 12px;
   line-height: 1.5;
@@ -1342,7 +1343,7 @@ details.reason > p {
 }
 
 /* 메일 미리보기 머리(#158): 메일 쓰기 창처럼 한 줄에 항목 하나, 줄 사이 구분선, 왼쪽 이름 칸 폭 고정 */
-.mail-head { margin: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
+.mail-head { margin: 0; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
 .mail-head > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-md); align-items: center; padding: var(--space-sm) var(--space-md); }
 .mail-head > div + div { border-top: 1px solid var(--color-border); }
 .mail-head dt { font-size: var(--text-sm); color: var(--color-muted-foreground); }
@@ -1603,8 +1604,8 @@ details.reason > p {
 .chat-q { margin: 0; justify-self: end; max-width: 90%; padding: var(--space-xs) var(--space-sm); background: var(--color-selected); border-radius: var(--radius-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-a { display: grid; gap: var(--space-xs); justify-items: start; }
 .chat-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* 답 글은 글자 그대로: 줄바꿈과 "1." 목록을 유지 */
-.chat-source { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); font-size: var(--text-sm); }
-.chat-result { display: grid; gap: var(--space-xs); width: 100%; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
+.chat-source { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.chat-result { display: grid; gap: var(--space-xs); width: 100%; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
 .chat-result-summary, .chat-result-empty { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .chat-result-empty { color: var(--color-muted-foreground); }
 .chat-result-scroll { overflow-x: auto; } /* 380px 패널에서 열이 많으면 옆으로 민다. 730px 미만에서는 card-table 이 카드로 바꾼다 */
@@ -1646,7 +1647,7 @@ details.reason > p {
 .cl-card { padding: var(--space-md) 0; border-top: 1px solid var(--color-border); }
 .cl-head { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .cl-time { color: var(--color-muted-foreground); font-size: var(--text-sm); }
-.cl-badge { margin-left: auto; padding: 0 var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); color: var(--color-muted-foreground); font-size: var(--text-xs); line-height: 20px; }
+.cl-badge { margin-left: auto; padding: 0 var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-full); color: var(--color-muted-foreground); font-size: var(--text-xs); line-height: 20px; }
 .cl-rows { list-style: none; margin: var(--space-sm) 0 0; padding: 0; }
 .cl-row { display: grid; grid-template-columns: 10em minmax(0, 1fr); column-gap: var(--space-md); row-gap: 2px; padding: var(--space-xs) 0; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .cl-label, .cl-before, .cl-none, .cl-arrow { color: var(--color-muted-foreground); }

@@ -27,7 +27,7 @@
 ## 1. 목표와 제약
 
 - 대상: Next.js 16 + React 19, 스타일은 `globals.css`의 CSS 변수와 화면별 `*.module.css`.
-- 변수 이름은 그대로 두고 값만 바꾼다. 새 변수는 `--color-warning-bg`, `--color-secondary-bg`, `--table-row-min` 세 개만 추가한다.
+- 변수 이름은 그대로 두고 값만 바꾼다. 새 변수는 `--color-warning-bg`, `--color-secondary-bg`, `--color-divider`, `--table-row-min` 네 개만 추가한다. `--color-divider`는 구현 중 추가: border-strong을 입력칸 3:1로 진하게 하자 같은 변수를 쓰던 표 칸선·안내 띠까지 무거워져서 장식선을 분리했다.
 - Tailwind나 UI 라이브러리는 추가하지 않는다. 업무 규칙(계산식, 상태 흐름, API)은 바꾸지 않는다.
 - 콘셉트: 회색 바탕(#f2f4f6) 위에 선 없는 흰 카드(둥근 16px + 옅은 그림자)를 띄워 구역을 나누고, 파랑 하나로 화면당 주 동작 하나만 강조한다.
 
@@ -46,6 +46,7 @@
   --color-muted-foreground: #4e5968; /* 보조 글자 (흰 7.1:1, 바탕 6.5:1) */
   --color-border: #e5e8eb;
   --color-border-strong: #848e9a;    /* 입력칸·칩 테두리 (흰 3.3:1, 바탕 3.0:1) */
+  --color-divider: #d1d6db;          /* 새로 추가: 표 칸선·안내 띠·상자 테두리 같은 장식선 (입력칸 아님) */
   --color-hover: #f4f6f8;
   --color-selected: #e8f3ff;
   --color-link: #1b64da;             /* (흰 5.4:1, 바탕 4.9:1) */

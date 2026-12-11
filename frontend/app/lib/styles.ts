@@ -92,7 +92,7 @@ export const S = {
   linkButton: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", background: "var(--color-primary)", color: "var(--color-on-primary)", fontWeight: 500, whiteSpace: "nowrap" },
 
   // 링크를 흰 보조 버튼 모양으로 (예: 수정, 취소). 옆의 <button> 과 같은 높이·테두리
-  linkButtonGhost: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-border-strong)", background: "var(--color-card)", color: "var(--color-foreground)", fontWeight: 500, whiteSpace: "nowrap" },
+  linkButtonGhost: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", border: "1px solid transparent", background: "var(--color-secondary-bg)", color: "var(--color-foreground)", fontWeight: 500, whiteSpace: "nowrap" },
 
   // 상태 배지 (글자 + SVG 아이콘과 함께 쓴다. 부품은 lib/status-badge.tsx 의 StatusBadge)
   badgeDanger: { ...badgeBase, color: "var(--color-destructive)", background: "var(--color-destructive-bg)" }, // 부족·품절 위험
