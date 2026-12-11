@@ -120,6 +120,13 @@ def test_input_table(session, world, shop, ai, lines, expect, note):
     assert not orders(session, world)  # 제안만으로는 아무것도 저장하지 않는다
 
 
+def test_not_divisible_note_shows_box_size(session, world, shop, ai):
+    """#248: 박스 품목에 250개를 보내면 1박스가 몇 개인지 같이 알려 줘 박스 수로 바로 고쳐 보낼 수 있다."""
+    reply = propose(session, world, ai, L(1, 250, "base"), L(2, 5))
+    assert "박스 품목이에요. 3박스처럼 박스 수로 보내 주세요 (1박스=100개)" in reply.text
+    assert [e["reason_code"] for e in reply.excluded] == ["NOT_DIVISIBLE"]  # 웹 카드용 값은 그대로
+
+
 def test_summary_shows_box_and_base_units(session, world, shop, ai):
     reply = propose(session, world, ai, L(1), L(2))
     assert "2 박스(200개)" in reply.text and "160개" in reply.text

@@ -261,7 +261,11 @@ def propose(db: Session, company_id: int, user_id: int, text: str, today: date, 
     for n, reason in skipped:
         label = _label(cands[n - 1]) if 1 <= n <= len(cands) else None
         excluded.append({"n": n, "label": label, "reason_code": reason})
-        notes.append(f"{n}번{' ' + label if label is not None else ''}: {NOTE[reason]}")
+        size = ""  # #248: 박스 입수를 같이 보여 줘 박스 수로 바로 고쳐 보낼 수 있게 (예: 1박스=100개)
+        if reason == "NOT_DIVISIBLE":
+            c = cands[n - 1]
+            size = f" (1{c['order_unit']}={c['unit_factor']:,}{c['unit']})"
+        notes.append(f"{n}번{' ' + label if label is not None else ''}: {NOTE[reason]}{size}")
     truncated = {"total": len(items), "shown": len(cands)} if len(items) > len(cands) else None
     if not picked:
         _out("PROPOSE", "NO_LINES", company_id, user_id, channel=channel)
