@@ -80,6 +80,7 @@
 | F7 대시보드 | GET /dashboard | 부족·과잉·장기재고·진행 중 발주·이번 달 입출고 요약. 입고 예정과 월 입출고는 각각 `incoming_by_unit`, `in_by_unit`, `out_by_unit`에 재고 단위별 합계를 반환한다. | 둘 다 |
 | 판매 분석 (#357) | GET /sales-analytics?days=7\|30\|90&bucket=day\|week | 기간 판매 추이(빈 날·주는 0), 품목별 판매 수량·비율·ABC(누적 80/95%), 현재고, 소진 예상일. 수량만(금액 없음). 판매 수량은 `net_sales_by`(SALE − 그 SALE 의 정정, 폐기·기타 출고 제외), 일평균·소진 예상일은 기간과 무관하게 추천과 같은 최근 30일 기준이고 `cover_status` 가 `INSUFFICIENT_DATA`(첫 이력 14일 미만)·`NO_SALES_30D` 면 숫자는 null. 소진 예상일 = `available_stock`(현재고 + `in_transit` 입고 예정, 추천과 같은 정의) ÷ 일평균. `cover_alert`(SHORT = 발주 추천 대상, OK, UNKNOWN = 품목·기본 공급업체 비활성이라 `lead_time_days` null 이거나 계산 제외)는 서버가 추천과 같은 함수로 판정. `trend` 구간마다 `days`(구간에 든 날 수, 7 미만이면 부분 주). 출처는 `source: SALE_MOVEMENTS`(판매 가져오기 + 직접 입력 SALE). 활성 품목 전부 + 기간 판매가 있는 비활성 품목, 판매량 많은 순 | 둘 다 |
 | F8 발주 추천 | GET /recommendations | 현재 시점 추천 목록 계산·반환 | 둘 다 |
+| 개선 제안 | GET /insights | 규칙 진단 목록(#435). 칸 `code, severity(HIGH/MEDIUM/LOW), target, observed, basis, action, link, product_id, supplier_id` 고정, 단가·금액·연락처 없음. 코드: STOCKOUT, SAFETY_LOW, DEMAND_UP, DEMAND_DOWN, LEADTIME_GAP, LATE_SUPPLIER, OVERSTOCK, MOQ_EXCESS. 저장·자동 변경 없음, 챗봇 도구 `insights`가 같은 결과를 쓴다 | 둘 다 |
 | F8 | POST /recommendations/drafts | 선택한 품목으로 공급업체별 DRAFT 발주서 생성·품목 추가 | 둘 다 |
 
 합계 엔드포인트는 41개다(점검용 `GET /health` 제외, 2026-11-09 라우터 기준, 판매 가져오기 3개 포함, 발주서 문서 2개·메일 발송 2개 포함). 발주 상태 변경을 PATCH의 status 칸으로 하지 않고 동사 경로(approve, order, cancel)로 나눴다. 이렇게 하면 "승인은 관리자만", "취소는 입고 없을 때만" 같은 규칙을 경로 하나에 하나씩 붙일 수 있고, 상태를 건너뛰는 요청(승인 생략)이 경로에서부터 존재하지 않는다(R5).
