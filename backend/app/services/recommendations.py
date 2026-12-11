@@ -78,6 +78,8 @@ def calculate_for(
     company_id: int, db: Session, today: date, product_ids: list[int] | None = None,
     *, q: str | None = None,  # 재고 상태를 계산하기 전에 검색어로 품목을 좁힐 수 있다
     group_code: str | None = None,  # 그룹 코드로도 좁힐 수 있다
+    lead_time: int | None = None,  # 가정 계산(챗봇 what_if, #432)용 리드타임. 저장된 값은 바꾸지 않는다
+    safety_stock: int | None = None,  # 가정 계산용 안전재고. None 이면 저장된 값
 ) -> list[tuple]:
     """활성 품목마다 (품목, 기본 공급업체, 현재고, 진행 중 수량, 계산 결과). 최신 품목 먼저. 쿼리는 품목 수와 무관하게 5번.
 
@@ -100,7 +102,8 @@ def calculate_for(
         result = calculate_recommendation(  # 공식은 이 함수 한 곳에만 있다
             today=today, first_movement_date=first_day, supplier_active=supplier.is_active,
             sales_30d=sales.get(product.id, 0), stock=stock, in_transit=transit.get(product.id, 0),
-            lead_time=supplier.lead_time_days, safety_stock=product.safety_stock, unit=product.unit,
+            lead_time=supplier.lead_time_days if lead_time is None else lead_time,  # 가정값이 있으면 그 값으로만 계산
+            safety_stock=product.safety_stock if safety_stock is None else safety_stock, unit=product.unit,
             unit_factor=product.units_per_box or 1, order_unit=product.order_unit,  # 발주단위 올림 (#187)
             min_order_units=product.min_order_units,  # 최소 주문량까지 올림 (#194)
         )

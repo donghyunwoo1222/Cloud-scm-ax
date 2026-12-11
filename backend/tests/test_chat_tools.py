@@ -205,7 +205,8 @@ def _sensitive_world(session, world):
 
 ALL_TOOLS = [choice("stock"), choice("recommendations"), choice("purchase_orders"), choice("po_status_counts"),
              choice("sales"), choice("movements"), choice("po_change_log", po_number="PO-001"), choice("suppliers"),
-             choice("po_email_log", po_number="PO-001")]
+             choice("po_email_log", po_number="PO-001"), choice("explain_recommendation", product="TS-1"),
+             choice("what_if", product="TS-1", lead_time_days=10)]
 
 
 def test_every_tool_result_has_only_allowed_keys(client, world, session, on, monkeypatch):

@@ -36,6 +36,10 @@ from app.config import settings  # 스위치
 from app.errors import AppError  # 공통 오류
 from app.models import Product, PurchaseOrder, Supplier, User  # 이름으로 찾기
 from app.pagination import PageParams  # 쪽 크기
+from app.schemas.common import (  # 품목·공급업체 화면과 같은 범위 (리드타임 0~365, 안전재고 0~100만)
+    LeadTimeDays,
+    SafetyStock,
+)
 from app.services import (  # 기존 조회 서비스 (새 조회 로직을 만들지 않는다)
     chat_guide,
     chat_order,
@@ -53,6 +57,13 @@ from app.services.po_states import STATUS_NAMES  # 발주 상태 한국어 이�
 from app.services.products import (  # 품목 검색 조건, 품목 표시 글자
     filter_product_search,
     product_label,
+)
+from app.services.recommend import (  # 추천 결과 모양과 기준 숫자 (공식은 recommend.py 한 곳에만 있다)
+    MIN_HISTORY_DAYS,
+    REPLENISH_CYCLE_DAYS,
+    SALES_WINDOW_DAYS,
+    Excluded,
+    _num,  # 문구용 숫자 (정수면 70, 소수면 3.2). 추천 이유 문구와 같은 표시
 )
 from app.services.tenant import get_owned, scoped  # 회사 조건이 붙은 상세·목록 조회
 
@@ -151,6 +162,21 @@ class SupplierArgs(Args):
     limit: StrictInt = _limit()
 
 
+class ProductArgs(Args):
+    product: str = Field(min_length=1, max_length=100)  # 어느 품목인지는 꼭 있어야 한다
+
+
+class WhatIfArgs(ProductArgs):
+    lead_time_days: LeadTimeDays | None = None  # 가정 리드타임(일). 엄격한 정수라 "7"·7.0 은 거절
+    safety_stock: SafetyStock | None = None  # 가정 안전재고
+
+    @model_validator(mode="after")
+    def _need_one(self):
+        if self.lead_time_days is None and self.safety_stock is None:  # 바꿀 값이 없으면 가정 계산이 아니다
+            raise ValueError("no hypothetical value")
+        return self
+
+
 class OrderLogArgs(Args):
     po_number: str = Field(min_length=1, max_length=100)  # 어느 발주서인지는 꼭 있어야 한다
     limit: StrictInt = _limit()
@@ -232,10 +258,15 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
                       ("changed_by_name", "변경한 사람")],
     "suppliers": [("name", "공급업체"), ("lead_time_days", "리드타임(일)"), ("active", "사용")],
     "po_email_log": [("sent_at", "시각"), ("kind", "종류"), ("result", "결과"), ("sent_by_name", "보낸 사람")],
+    "explain_recommendation": [("product", "품목"), ("sales_30d", "30일 판매"), ("avg_daily_sales", "일평균"),
+                               ("lead_time_days", "리드타임(일)"), ("safety_stock", "안전재고"), ("reorder_point", "재주문점"),
+                               ("available", "가용재고"), ("recommended_quantity", "추천 수량"), ("unit", "단위")],
+    "what_if": [("case", "구분"), ("lead_time_days", "리드타임(일)"), ("safety_stock", "안전재고"), ("reorder_point", "재주문점"),
+                ("recommended", "추천"), ("recommended_quantity", "추천 수량"), ("unit", "단위")],
 }
 TITLES = {"stock": "재고 조회", "recommendations": "발주 추천", "purchase_orders": "발주서 목록", "po_status_counts": "상태별 발주서 수",
           "sales": "판매 분석", "movements": "입출고 이력", "po_change_log": "발주서 변경 이력", "suppliers": "공급업체 목록",
-          "po_email_log": "메일 발송 이력"}
+          "po_email_log": "메일 발송 이력", "explain_recommendation": "추천 이유", "what_if": "가정 계산"}
 
 # 변경 이력에서 값을 보여 줘도 되는 항목. 그 밖(단가·환율·운송비·기타 비용·줄 설명 등)은 값을 가린다
 SAFE_LOG_FIELDS = {"status", "due_date", "supplier_due_date", "source_po_id"}
@@ -383,6 +414,100 @@ def run_email_log(db, user, today, a: OrderLogArgs, *, ref_id: int | None = None
                   f"/purchase-orders/{order.id}", meta["total"])
 
 
+# ----- 추천 설명·가정 계산 (#432). 계산은 추천 화면과 같은 calculate_for → calculate_recommendation 으로만 한다 -----
+
+WHAT_IF_LABEL = "가정값 (저장된 값은 바뀌지 않음)"
+INACTIVE_TEXT = "사용 안 함(비활성) 품목이라 발주 추천 대상이 아니에요. 다시 쓰려면 품목 화면에서 사용으로 바꾸세요."
+EXCLUDED_WHY = {  # 제외 코드 → 쉬운 설명 (검사 순서는 recommend.py: 공급업체 비활성 → 데이터 부족 → 판매 없음)
+    "MISSING_INFO": "기본 공급업체({supplier})가 비활성이라 추천을 계산하지 않아요. 품목의 기본 공급업체를 바꾸거나 공급업체를 다시 사용으로 바꾸세요.",
+    "INSUFFICIENT_DATA": f"첫 입출고 기록 뒤 {MIN_HISTORY_DAYS}일이 지나지 않아(또는 기록이 없어) 데이터가 부족해 추천을 계산하지 않아요.",
+    "NO_SALES_30D": "최근 30일 판매가 없어(판매 정정은 뺀 값) 일평균을 구할 수 없어 추천을 계산하지 않아요.",
+}
+
+
+def _product(db, user, term: str, ref_id: int | None) -> Product:
+    if ref_id is not None:  # 서명된 후보 번호도 현재 로그인 회사에 속하는지 다시 확인한다
+        return get_owned(user.company_id, db, Product, ref_id)
+    return find_product(db, user.company_id, term)
+
+
+def _calc(db, user, today, product: Product, **hypo) -> tuple | None:
+    """추천 화면과 같은 계산 한 품목. hypo 는 가정 리드타임·안전재고(저장 안 함). 비활성 품목은 계산 대상이 아니라 None."""
+    rows = recommendations.calculate_for(user.company_id, db, today, [product.id], **hypo)
+    return rows[0] if rows else None  # (품목, 기본 공급업체, 현재고, 진행 중, 결과)
+
+
+def _numbers(product: Product, result, lead_time: int | None, safety_stock: int) -> dict:
+    """표 한 줄. 계산 못 한 품목(제외·비활성 None)은 계산 숫자를 비운다(빈 칸은 화면이 숨긴다). 단가·원가는 넣지 않는다."""
+    calc = result is not None and not isinstance(result, Excluded)  # 계산했는지 (아니면 일평균·재주문점이 없다)
+    quantity = result.recommended_quantity if calc else None  # 추천 수량, 추천 안 하면 None
+    return {"product": product_label(product.name, product.sku, product.color, product.size, product.spec),
+            "sales_30d": int(result.avg_daily_sales * SALES_WINDOW_DAYS) if calc else None,  # 일평균 × 30 = 30일 순판매 (분수라 정확히 정수)
+            "avg_daily_sales": f"{float(result.avg_daily_sales):.1f}" if calc else None,  # 화면처럼 소수 첫째 자리
+            "lead_time_days": lead_time, "safety_stock": safety_stock,
+            "reorder_point": _num(result.reorder_point) if calc else None, "available": result.available if calc else None,
+            "recommended": ("예" if quantity else "아니요") if calc else "제외", "recommended_quantity": quantity,
+            "unit": product.unit}
+
+
+def _why(product: Product, supplier: Supplier, stock_now: int, transit: int, result, lead_time: int, safety_stock: int) -> str:
+    """계산 숫자를 정해진 문장 틀에 끼운다(LLM 아님). 예) 최근 30일 판매 300개 → 일평균 10.0개. 재주문점 = … = 70. …"""
+    if isinstance(result, Excluded):
+        return EXCLUDED_WHY[result.code].format(supplier=supplier.name)
+    unit, avg, point = product.unit, f"{float(result.avg_daily_sales):.1f}", _num(result.reorder_point)
+    text = (f"최근 30일 판매 {int(result.avg_daily_sales * SALES_WINDOW_DAYS)}{unit} → 일평균 {avg}{unit}. "
+            f"재주문점 = {avg} × 리드타임 {lead_time}일 + 안전재고 {safety_stock} = {point}. ")
+    stock_text = f"가용재고 {result.available}(현재고 {stock_now} + 발주 진행 중 {transit})"
+    if result.recommended_quantity is None:  # 가용재고 > 재주문점
+        return text + f"{stock_text} > {point} 이라 지금은 추천하지 않아요."
+    text += (f"{stock_text} ≤ {point} 이라 추천했고, 추천 수량은 {result.recommended_quantity}{unit}입니다. "
+             f"추천 수량 = 올림(일평균 × (리드타임 {lead_time}일 + 보충 주기 {REPLENISH_CYCLE_DAYS}일) + 안전재고 {safety_stock}"
+             f" − 가용재고 {result.available})이고, 일평균은 반올림 전 값으로 계산해요.")
+    if result.arrival_quantity != result.recommended_quantity:  # 박스 올림·최소 주문량 때문에 늘어난 경우 (추천 화면과 같은 값)
+        text += f" 발주단위·최소 주문량을 반영하면 도착 수량은 {result.arrival_quantity}{unit}입니다."
+    return text
+
+
+def run_explain(db, user, today, a: ProductArgs, *, ref_id: int | None = None) -> dict:
+    product = _product(db, user, a.product, ref_id)
+    row = _calc(db, user, today, product)
+    if row is None:  # 비활성 품목
+        return _table("explain_recommendation", [_numbers(product, None, None, product.safety_stock)], INACTIVE_TEXT, "/products", 1)
+    _, supplier, stock_now, transit, result = row
+    lead_time, safety_stock = supplier.lead_time_days, product.safety_stock  # 저장된 값
+    return _table("explain_recommendation", [_numbers(product, result, lead_time, safety_stock)],
+                  _why(product, supplier, stock_now, transit, result, lead_time, safety_stock), "/recommendations", 1)
+
+
+def _qty(result, unit: str) -> str:
+    return f"{result.recommended_quantity}{unit}" if result.recommended_quantity is not None else "없음"  # 예) 160개 / 없음
+
+
+def run_what_if(db, user, today, a: WhatIfArgs, *, ref_id: int | None = None) -> dict:
+    """가정값으로 같은 공식을 다시 돌린다. 저장·초안 만들기 없음. 링크는 실제 값을 바꾸는 수정 화면만."""
+    product = _product(db, user, a.product, ref_id)
+    before = _calc(db, user, today, product)
+    if before is None:  # 비활성 품목
+        return _table("what_if", [{"case": "지금 값", **_numbers(product, None, None, product.safety_stock)}],
+                      f"{WHAT_IF_LABEL}: {INACTIVE_TEXT}", "/products", 1)
+    _, supplier, stock_now, transit, now = before
+    old_lt, old_ss = supplier.lead_time_days, product.safety_stock  # 저장된 값
+    new_lt = old_lt if a.lead_time_days is None else a.lead_time_days  # 가정 리드타임 (없으면 저장된 값)
+    new_ss = old_ss if a.safety_stock is None else a.safety_stock  # 가정 안전재고
+    link = "/products" if a.safety_stock is not None else f"/suppliers?edit={supplier.id}"  # 안전재고는 품목, 리드타임은 공급업체에 저장
+    current = {"case": "지금 값", **_numbers(product, now, old_lt, old_ss)}
+    if isinstance(now, Excluded):  # 제외 사유는 리드타임·안전재고와 상관없어 가정값으로 바뀌지 않는다
+        why = _why(product, supplier, stock_now, transit, now, old_lt, old_ss)
+        return _table("what_if", [current], f"{WHAT_IF_LABEL}: {why} 리드타임·안전재고를 바꿔도 이 사유는 그대로예요.", link, 1)
+    hypo = _calc(db, user, today, product, lead_time=new_lt, safety_stock=new_ss)[4]  # 같은 순수 함수, 가정값만 다르게
+    yes = {True: "예", False: "아니요"}
+    summary = (f"{WHAT_IF_LABEL}: 리드타임 {old_lt}일 → {new_lt}일, 안전재고 {old_ss} → {new_ss}. "
+               f"재주문점 {_num(now.reorder_point)} → {_num(hypo.reorder_point)}, "
+               f"추천 {yes[now.recommended_quantity is not None]} → {yes[hypo.recommended_quantity is not None]}, "
+               f"추천 수량 {_qty(now, product.unit)} → {_qty(hypo, product.unit)}. 실제로 바꾸려면 수정 화면에서 저장하세요.")
+    return _table("what_if", [current, {"case": "가정값", **_numbers(product, hypo, new_lt, new_ss)}], summary, link, 2)
+
+
 TOOLS = {  # 도구 이름 → (인자 모델, 실행 함수)
     "stock": (StockArgs, run_stock),
     "recommendations": (LimitArgs, run_recommendations),
@@ -393,6 +518,8 @@ TOOLS = {  # 도구 이름 → (인자 모델, 실행 함수)
     "po_change_log": (OrderLogArgs, run_change_log),
     "suppliers": (SupplierArgs, run_suppliers),
     "po_email_log": (OrderLogArgs, run_email_log),
+    "explain_recommendation": (ProductArgs, run_explain),
+    "what_if": (WhatIfArgs, run_what_if),
 }
 
 
@@ -404,7 +531,8 @@ class _PickClaims(BaseModel):
     u: int
     c: int
     exp: int
-    tool: Literal["movements", "purchase_orders", "po_status_counts", "po_change_log", "po_email_log"]
+    tool: Literal["movements", "purchase_orders", "po_status_counts", "po_change_log", "po_email_log",
+                  "explain_recommendation", "what_if"]
     args: dict[str, Any]
     ref_id: int = Field(gt=0, le=2**63 - 1)
 
@@ -446,8 +574,10 @@ llm.PROMPTS["chat_tools"] = (
     "- po_change_log: po_number(필수), limit — 시각·항목·변경 전·변경 후·변경한 사람. '발주서 변경 이력' 질문\n"
     "- suppliers: name, include_inactive(true|false), limit — 공급업체 이름·리드타임(일)·사용 여부 목록. '공급업체 목록', '리드타임' 질문(비활성은 include_inactive=true)\n"
     "- po_email_log: po_number(필수), limit — 시각·종류·결과·보낸 사람. '발주서 메일 발송 이력' 질문\n"
+    "- explain_recommendation: product(필수, 품목 이름·SKU 글자) — 한 품목의 추천 계산 설명(30일 판매·일평균·재주문점·가용재고·추천 수량, 계산 안 한 이유). '이 품목 왜 추천했어', '추천 수량이 왜 이래', '왜 추천 안 돼' 질문\n"
+    "- what_if: product(필수), lead_time_days(정수 0~365), safety_stock(정수 0~1000000) 중 하나 이상 — 가정값으로 다시 계산한 재주문점·추천 여부·추천 수량(저장하지 않음). '리드타임이 10일이면', '안전재고를 30으로 하면 추천이 어떻게 돼' 질문. 값을 실제로 바꾸라는 요청은 UNSUPPORTED\n"
     "예시 질문 → 선택:\n"
-    "'부족한 재고 알려줘' → TOOL stock status=SHORTAGE / '이번 주 판매량 보여줘' → TOOL sales days=\"7\" / '최근 30일 판매량' → TOOL sales days=\"30\" / '공급업체 목록과 리드타임' → TOOL suppliers / '납기 지난 발주서' → TOOL purchase_orders receipt_due=OVERDUE / '지금 발주 추천 품목' → TOOL recommendations / '어제 입출고 이력' → TOOL movements period=YESTERDAY / '발주서 상태별 건수' → TOOL po_status_counts / '이 발주서 변경 이력'(번호 있음) → TOOL po_change_log / '발주서 메일 보낸 기록'(번호 있음) → TOOL po_email_log / '발주서 번호 없이 변경 이력' → NEED_INFO.\n"
+    "'부족한 재고 알려줘' → TOOL stock status=SHORTAGE / '이번 주 판매량 보여줘' → TOOL sales days=\"7\" / '최근 30일 판매량' → TOOL sales days=\"30\" / '공급업체 목록과 리드타임' → TOOL suppliers / '납기 지난 발주서' → TOOL purchase_orders receipt_due=OVERDUE / '지금 발주 추천 품목' → TOOL recommendations / '어제 입출고 이력' → TOOL movements period=YESTERDAY / '발주서 상태별 건수' → TOOL po_status_counts / '이 발주서 변경 이력'(번호 있음) → TOOL po_change_log / '발주서 메일 보낸 기록'(번호 있음) → TOOL po_email_log / '발주서 번호 없이 변경 이력' → NEED_INFO / '볼펜 왜 추천했어?' → TOOL explain_recommendation product=볼펜 / '볼펜 리드타임 10일이면?' → TOOL what_if product=볼펜 lead_time_days=10.\n"
     "조회할 수 없는 것(UNSUPPORTED): 공급업체의 납기 회신 여부, 공급업체 연락처, 결제 조건, 단가, 원가. 이런 질문은 UNSUPPORTED 로 한다(사용자는 화면에서 확인하도록 안내받는다).\n"
     "날짜는 직접 계산하지 말고 period 열거형을 고른다. 회사·사용자 번호는 인자로 쓰지 않는다.\n"
     "데이터의 history 는 이전 질문 글이다. 지금 질문이 무엇을 가리키는지 알아내는 데만 쓴다."

@@ -1,7 +1,7 @@
 # ruff: noqa: F811  (가져온 fixture on 을 테스트 인자로 받는 pytest 방식)
 """챗봇 조회 도구 프롬프트 보정·로그 테스트. LLM 은 가짜만 쓴다(실제 외부 호출 없음).
 
-확인하는 것: 9개 도구 설명, UNSUPPORTED 우선 문구 제거, 통계 칸 불변, 로그에 인자 값·사용자 글·모르는 이름이 안 남음.
+확인하는 것: 11개 도구 설명(#432 추천 설명·가정 계산 포함), UNSUPPORTED 우선 문구 제거, 통계 칸 불변, 로그에 인자 값·사용자 글·모르는 이름이 안 남음.
 """
 
 import logging  # 로그 잡기
@@ -20,8 +20,8 @@ def prompt() -> str:
     return llm.PROMPTS["chat_tools"]
 
 
-def test_prompt_describes_all_nine_tools():
-    assert len(chat_tools.TOOLS) == 9
+def test_prompt_describes_all_tools():
+    assert len(chat_tools.TOOLS) == 11  # 9개 + explain_recommendation·what_if (#432)
     for tool in chat_tools.TOOLS:
         line = next((x for x in prompt().splitlines() if x.startswith(f"- {tool}:")), None)
         assert line is not None and " — " in line, tool  # 이름 + 인자 + 설명(결과 칸·흔한 말)이 한 줄에 있다
