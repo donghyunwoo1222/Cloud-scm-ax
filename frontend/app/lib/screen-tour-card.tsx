@@ -98,7 +98,7 @@ export function ScreenTour() {
       el?.setAttribute("data-tour-active", "true");
       if (el && !scrolled) { scrolled = true; el.scrollIntoView({ block: "start" }); }
       // 페이지 끝이라 더 못 올리면 대상이 아래쪽에 남는다: 그때는 카드를 위로 보낸다
-      if (el) setAtTop(el.getBoundingClientRect().top > window.innerHeight / 2);
+      if (el) { const r = el.getBoundingClientRect(); setAtTop((r.top + r.bottom) / 2 > window.innerHeight / 2); } // 대상의 가운데가 화면 아래쪽이면
     };
     mark();
     let frame = 0;
