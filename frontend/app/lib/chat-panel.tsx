@@ -1,7 +1,7 @@
 "use client"; // 입력·전송·목록을 브라우저에서 처리
 
 import Link from "next/link"; // 출처·목차의 화면 이동 링크
-import { KeyboardEvent, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
+import { KeyboardEvent, Suspense, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"; // 상태·대화 리듀서·포커스·스크롤
 
 import { ApiError, api } from "./api"; // 공통 API 호출 함수
 import { GuideItem, MAX_QUESTION, MAX_TURNS, buildHistory, canGiveFeedback, chatReducer, checkSend, errorText, feedbackErrorText, hidesInput, initialChat, panelNotice, shouldSendOnEnter, showsFeedback, sourceHref } from "./chat"; // 순수 함수와 타입
@@ -10,6 +10,7 @@ import { OrderCard } from "./chat-order-card"; // 발주 초안 확인 카드
 import { ToolBody } from "./chat-tool-card"; // 도구 결과 카드·되묻기 칩
 import { Chip, SendSource, chipErrorText, createAsker, selectPick } from "./chat-tools"; // 도구 경로 순수 함수
 import { CHAT_MODES, guideMenu, type ChatMode } from "./chat-menu"; // 모드와 가이드 항목
+import { ChatTourLink } from "./screen-tour-card"; // "이 화면 안내 보기"
 import { useSubmitLock } from "./submit-lock"; // 전송 중 연타 잠금
 
 const ask = createAsker(api, { tools: "/chat/tools", guide: "/chat/guide" });
@@ -244,6 +245,7 @@ export function ChatPanel({ items, open, onClose, onNavigate, tocPending }: {
         </div>
       )}
       <div className="chat-body" ref={body}>
+        {mode === "guide" && screen === "home" && <Suspense fallback={null}><ChatTourLink onOpen={onClose} /></Suspense>}
         {screen === "home" && (
           <section className="chat-menu" aria-label="자주 묻는 질문">
             <div className="chat-chips">
