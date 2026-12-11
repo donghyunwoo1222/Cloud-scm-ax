@@ -46,6 +46,7 @@ export function ScreenTour() {
   const key = tour?.key;
   const total = tour?.steps.length ?? 0;
   const [state, setState] = useState<TourState>(CLOSED);
+  const [atTop, setAtTop] = useState(false); // 대상이 화면 아래쪽이면 카드를 위로 올려 가리지 않게
   const [shownKey, setShownKey] = useState(key); // 화면이 바뀌었는지 알아채는 용도
   const nextButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -95,7 +96,9 @@ export function ScreenTour() {
       marked = el;
       el?.classList.add(styles.active);
       el?.setAttribute("data-tour-active", "true");
-      if (el && !scrolled) { scrolled = true; el.scrollIntoView({ block: "nearest" }); }
+      if (el && !scrolled) { scrolled = true; el.scrollIntoView({ block: "start" }); }
+      // 페이지 끝이라 더 못 올리면 대상이 아래쪽에 남는다: 그때는 카드를 위로 보낸다
+      if (el) setAtTop(el.getBoundingClientRect().top > window.innerHeight / 2);
     };
     mark();
     let frame = 0;
@@ -122,7 +125,7 @@ export function ScreenTour() {
   }
 
   return (
-    <section className={`${styles.card} no-print`} role="dialog" aria-labelledby={titleId} aria-describedby={bodyId} onKeyDown={onKeyDown}>
+    <section className={`${styles.card} ${atTop ? styles.top : ""} no-print`} role="dialog" aria-labelledby={titleId} aria-describedby={bodyId} onKeyDown={onKeyDown}>
       <p className={styles.count}>{state.step + 1} / {total}</p>
       <h2 id={titleId} className={styles.title}>{step.title}</h2>
       <div id={bodyId}>

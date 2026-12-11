@@ -4,6 +4,7 @@
 .active {
   outline: 3px solid var(--color-primary);
   outline-offset: 4px;
+  scroll-margin-top: 88px; /* 맨 위로 올릴 때 위쪽 앱바에 가리지 않게 (아래 안내 카드와 겹치지 않게 위로 올린다) */
 }
 
 /* 안내 카드: 챗봇 버튼 바로 위 오른쪽 아래. 챗봇 변수는 .chat-popup 안에서만 정의돼 같은 값을 대체값으로 둔다 */
@@ -21,6 +22,12 @@
   border: 1px solid var(--color-border);
   border-radius: 14px;
   box-shadow: var(--shadow-sm), 0 0 24px rgb(30 41 59 / 16%);
+}
+
+/* 대상이 화면 아래쪽에 있을 때: 위쪽 앱바 바로 아래로 */
+.top {
+  top: calc(var(--app-bar-height, 56px) + var(--space-sm));
+  bottom: auto;
 }
 
 .count { margin: 0; color: var(--color-muted-foreground); font-size: var(--text-sm); }
