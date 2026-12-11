@@ -13,7 +13,8 @@ const badgeBase: CSSProperties = {
 };
 
 // 입력 항목 줄: 항목 사이 16px, 위쪽 기준 정렬(한 항목 아래에 "현재고 N개" 가 생겨도 옆 라벨이 밀리지 않는다), 넘치면 다음 줄로
-const fieldRow: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "var(--field-row-gap) var(--field-gap)", alignItems: "flex-start", margin: "var(--field-gap) 0" };
+// 아래끝 맞춤: 라벨이 두 줄로 꺾여도 같은 줄 입력칸·버튼의 아래끝이 맞는다 (#449)
+const fieldRow: CSSProperties = { display: "flex", flexWrap: "wrap", gap: "var(--field-row-gap) var(--field-gap)", alignItems: "flex-end", margin: "var(--field-gap) 0" };
 
 // 여러 화면이 같이 쓰는 스타일 이름 → 값
 export const S = {
@@ -92,7 +93,7 @@ export const S = {
   linkButton: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", background: "var(--color-primary)", color: "var(--color-on-primary)", fontWeight: 500, whiteSpace: "nowrap" },
 
   // 링크를 흰 보조 버튼 모양으로 (예: 수정, 취소). 옆의 <button> 과 같은 높이·테두리
-  linkButtonGhost: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", border: "1px solid transparent", background: "var(--color-secondary-bg)", color: "var(--color-foreground)", fontWeight: 500, whiteSpace: "nowrap" },
+  linkButtonGhost: { display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", padding: "0 14px", borderRadius: "var(--radius-sm)", border: "1px solid var(--color-divider)", background: "var(--color-secondary-bg)", color: "var(--color-foreground)", fontWeight: 500, whiteSpace: "nowrap" },
 
   // 상태 배지 (글자 + SVG 아이콘과 함께 쓴다. 부품은 lib/status-badge.tsx 의 StatusBadge)
   badgeDanger: { ...badgeBase, color: "var(--color-destructive)", background: "var(--color-destructive-bg)" }, // 부족·품절 위험
