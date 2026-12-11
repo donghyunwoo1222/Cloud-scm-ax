@@ -32,10 +32,12 @@ from app.services import llm  # LLM 공통 래퍼 (#180)
 log = logging.getLogger(__name__)  # 이 파일의 로그
 
 GUIDE_PATH = Path(__file__).resolve().parents[1] / "guide" / "guide.md"  # backend/app/guide/guide.md (이미지에 함께 들어간다)
+KNOWLEDGE_PATH = GUIDE_PATH.with_name("knowledge.md")  # SCM 규칙·용어 안내 (#431)
 
 NOT_FOUND_TEXT = "안내 문서에서 찾지 못했습니다. 사용 가이드 목차에서 찾아보세요."  # 근거가 없을 때 서버가 쓰는 고정 문장
 DATA_TEXT = "회사의 실제 데이터는 챗봇이 조회하지 않아요. 아래 화면에서 확인해 주세요."  # 데이터 질문일 때 고정 문장
 MAX_SOURCES = 3  # 응답에 붙이는 근거 항목 수
+MAX_KNOWLEDGE = 4  # 질문 하나에 덧붙이는 규칙 항목 최대 수
 
 
 # ----- 안내서 읽기 -----
@@ -47,6 +49,7 @@ class GuideItem:
     path: str | None  # 화면 경로. "준비 중"(화면: 없음)이면 None
     target: str  # 관리자 / 관리자·담당자
     status: str  # 사용 가능 / 준비 중
+    synonyms: tuple[str, ...] = ()  # "동의어:" 줄의 낱말 (규칙 항목 고르기용, 안내서 항목은 비어 있다)
 
 
 _HEAD = re.compile(r"^\[([A-Z0-9-]+)\]\s*(.+)$")  # "[G-START] 처음 시작과 메뉴 구성"
@@ -66,21 +69,52 @@ def parse_guide(text: str) -> list[GuideItem]:
             continue  # ID 없는 머리글은 근거로 쓰지 않는다 (프런트 guide-paths 테스트가 형식을 따로 검사한다)
         screen = _line(block, "화면")
         items.append(GuideItem(head.group(1), head.group(2).strip(), screen if screen.startswith("/") else None,
-                               _line(block, "대상"), _line(block, "상태")))
+                               _line(block, "대상"), _line(block, "상태"),
+                               tuple(w.strip() for w in _line(block, "동의어").split(",") if w.strip())))
     return items
 
 
 GUIDE_TEXT = GUIDE_PATH.read_text(encoding="utf-8")  # 서버 시작 때 한 번 읽는다. 안내서를 고치면 다시 시작해야 반영된다
 ITEMS = parse_guide(GUIDE_TEXT)
-BY_ID = {item.id: item for item in ITEMS}  # 근거 ID 확인용
+KNOWLEDGE_TEXT = KNOWLEDGE_PATH.read_text(encoding="utf-8")
+KNOWLEDGE = parse_guide(KNOWLEDGE_TEXT)
+_K_BLOCKS = {k.id: "## " + b.rstrip() for k, b in zip(KNOWLEDGE, re.split(r"^## ", KNOWLEDGE_TEXT, flags=re.MULTILINE)[1:])}
+BY_ID = {item.id: item for item in ITEMS + KNOWLEDGE}  # 근거 ID 확인용 (안내서 + 규칙)
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text).lower()  # 띄어쓰기·대소문자 차이 무시 ("가용 재고" = "가용재고")
+
+
+def _scores(text: str) -> dict[str, int]:
+    """항목별 점수 = 질문에 들어 있는 동의어 글자 수 합 (긴 낱말일수록 구체적이라 더 무겁다)."""
+    q = _squash(text)
+    found = {k.id: sum(len(w) for w in map(_squash, k.synonyms) if w in q) for k in KNOWLEDGE}
+    return {i: s for i, s in found.items() if s}
+
+
+def select_knowledge(question: str, history: list[dict]) -> list[str]:
+    """질문에 맞는 규칙 항목 ID (최대 4개, 점수 높은 순, 같으면 문서 순서). 같은 질문이면 늘 같은 결과.
+
+    지금 질문에 맞는 낱말이 없으면("그건 언제 바뀌어요?") 바로 앞 질문으로 고른다.
+    shortcut: 낱말 맞추기라 동의어에 없는 표현은 놓친다. 항목이 150개를 넘거나 정답률 테스트가 85% 아래로 떨어지면 임베딩 검색으로 바꾼다.
+    """
+    scores = _scores(question)
+    if not scores and history:
+        scores = _scores(history[-1]["question"])
+    order = [k.id for k in KNOWLEDGE]
+    return sorted(scores, key=lambda i: (-scores[i], order.index(i)))[:MAX_KNOWLEDGE]
 
 
 def select_context(question: str, history: list[dict]) -> str:
-    """LLM 에 줄 안내서 부분을 고른다. 지금은 안내서 전체(약 1만 자).
+    """LLM 에 줄 근거: 사용 안내서 전체 + 질문에 맞는 규칙 항목(최대 4개, #431). 맞는 항목이 없으면 안내서만.
 
-    shortcut: 항상 전체를 넣는다. 안내서가 커지거나 입력 토큰·"찾지 못했습니다" 비율이 기준을 넘으면 이 함수만 검색(RAG)으로 바꾼다(#318).
+    shortcut: 안내서는 항상 전체를 넣는다. 안내서가 커지거나 입력 토큰·"찾지 못했습니다" 비율이 기준을 넘으면 안내서도 고르기로 바꾼다(#318).
     """
-    return GUIDE_TEXT
+    picked = select_knowledge(question, history)
+    if not picked:
+        return GUIDE_TEXT
+    return GUIDE_TEXT + "\n\n# SCM 규칙 안내\n\n" + "\n\n".join(_K_BLOCKS[i] for i in picked)
 
 
 def toc() -> dict:
@@ -184,8 +218,8 @@ class GuideAnswer(llm.LLMOutput):
 
 
 llm.PROMPTS["chat_guide"] = (  # 지시문(우리 글)은 system 칸에만 들어간다
-    "너는 재고·발주 관리 웹 서비스의 사용법 안내 도우미다. <reference> 안의 사용 가이드에 적힌 내용만 근거로 한국어로 짧게 답한다.\n"
-    "1. 가이드로 답할 수 있으면 kind=ANSWER 로 답하고, 근거로 쓴 항목의 대괄호 ID(예: G-PO-APPROVE)를 sources 에 1~3개 적는다.\n"
+    "너는 재고·발주 관리 웹 서비스의 사용법 안내 도우미다. <reference> 안의 사용 가이드와 SCM 규칙 안내에 적힌 내용만 근거로 한국어로 짧게 답한다.\n"
+    "1. 가이드로 답할 수 있으면 kind=ANSWER 로 답하고, 근거로 쓴 항목의 대괄호 ID(예: G-PO-APPROVE, K-RECO-FORMULA)를 sources 에 1~3개 적는다.\n"
     "2. 가이드에 없는 내용이면 지어내지 말고 kind=NOT_FOUND, sources 는 빈 목록으로 한다.\n"
     "3. 재고 수량·발주 현황·판매량처럼 회사의 실제 데이터를 묻는 질문이면 값을 지어내지 말고 kind=DATA_QUESTION 으로 하고, "
     "그 데이터를 볼 수 있는 화면의 항목 ID 를 sources 에 적는다.\n"
