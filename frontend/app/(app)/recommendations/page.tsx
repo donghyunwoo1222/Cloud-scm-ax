@@ -3,6 +3,9 @@
 import Link from "next/link"; // 발주서 상세 링크
 import { useSearchParams } from "next/navigation"; // 대시보드에서 선택한 품목 번호
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from "react"; // 주소를 읽는 화면과 추천 상태
+import { SortHeader } from "../../lib/sort-header"; // 누르면 정렬되는 머리 칸 (지시서 6장 C)
+import { parseSort, sortParam, sortRows, type Sort } from "../../lib/table-sort"; // 정렬 규칙
+import { replaceQuery } from "../../lib/url-query"; // 정렬을 주소에 담는다 (#452 와 같은 방식)
 
 import { ApiError, api } from "../../lib/api"; // 공통 API 호출 함수·오류 종류
 import { useConfirmedPost } from "../../lib/confirmed-post"; // 409 CONFIRM_REQUIRED 면 확인창 뒤 다시 보낸다
@@ -62,14 +65,19 @@ export default function Page() {
   return <Suspense fallback={<section><h1>발주 추천</h1><p>불러오는 중…</p></section>}><RecommendationRoute /></Suspense>;
 }
 
+const RECO_SORT_KEYS = ["available", "reorder_point", "recommended_quantity"] as const; // 정렬할 수 있는 숫자 열 (Item 칸 이름)
+
 function RecommendationRoute() {
-  const param = useSearchParams().get("product_id");
+  const search = useSearchParams();
+  const param = search.get("product_id");
+  const sort = parseSort(search.get("sort"), RECO_SORT_KEYS); // 주소가 원본: 즐겨찾기로 열어도 같은 정렬
   const parsed = Number(param);
   const productId = param && /^[1-9]\d*$/.test(param) && Number.isSafeInteger(parsed) ? parsed : null;
-  return <Recommendations key={productId ?? "all"} productId={productId} />; // 다른 품목을 열면 선택·입력 상태도 새로 시작한다
+  return <Recommendations key={productId ?? "all"} productId={productId} sort={sort} />; // 다른 품목을 열면 선택·입력 상태도 새로 시작한다
 }
 
-function Recommendations({ productId }: { productId: number | null }) {
+function Recommendations({ productId, sort }: { productId: number | null; sort: Sort }) {
+  const onSort = (next: Sort) => replaceQuery({ sort: sortParam(next) }); // 주소만 고친다(화면·입력값은 그대로)
   const [items, setItems] = useState<Item[] | null>(null); // 추천 목록 (불러오기 전 null)
   const [excluded, setExcluded] = useState<Excluded[]>([]); // 제외된 품목
   const [drafts, setDrafts] = useState<Record<number, Draft>>({}); // 품목 id → 그 품목이 든 작성 중 발주서
@@ -202,13 +210,14 @@ function Recommendations({ productId }: { productId: number | null }) {
                 <th role="columnheader" scope="col" style={S.midCol}>품목</th>{/* 품목명과 근거 요약 */}
                 <th role="columnheader" scope="col" style={S.midCol}>공급업체</th>{/* 공급업체명과 리드타임 */}
                 <th role="columnheader" scope="col">상태</th>{/* 품절 위험과 발주 필요 */}
-                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>가용재고</th>{/* 숫자 머리 칸도 오른쪽 정렬 */}
-                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>재주문점</th>{/* 가용재고와 비교할 기준 */}
-                <th role="columnheader" scope="col" className={styles.numericColumn} style={S.num}>발주 수량</th>{/* 서버 추천 수량과 입력값 */}
+                {/* 숫자 머리 칸: 누르면 큰 순 → 작은 순 → 서버 순서. 발주 수량은 입력값이 아니라 서버 추천 수량으로 정렬한다 */}
+                <SortHeader label="가용재고" col="available" sort={sort} onSort={onSort} className={styles.numericColumn} style={S.num} />
+                <SortHeader label="재주문점" col="reorder_point" sort={sort} onSort={onSort} className={styles.numericColumn} style={S.num} />
+                <SortHeader label="발주 수량" col="recommended_quantity" sort={sort} onSort={onSort} className={styles.numericColumn} style={S.num} />
               </tr>
             </thead>
             <tbody role="rowgroup">
-              {items.map((i) => {
+              {sortRows(items, sort, (i, key) => i[key as (typeof RECO_SORT_KEYS)[number]]).map((i) => {
                 const draft = drafts[i.product_id]; // 작성 중인 초안에 이미 들어 있는 품목인지 확인한다
                 const linkDraft = draft && !linkedDrafts.has(draft.id); // 같은 초안은 처음 보이는 곳에서만 연결한다
                 if (linkDraft) linkedDrafts.add(draft.id); // 같은 초안의 다음 품목에서는 번호만 표시한다

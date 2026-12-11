@@ -176,6 +176,34 @@ button.text-button:hover:not(:disabled) {
   text-decoration: underline;
 }
 
+/* 표 머리의 정렬 버튼 (지시서 6장 C): 머리 글자처럼 보이고, 오른쪽에 ▼▲↕ 표시. 누르는 칸은 24px 이상 */
+button.sort-button {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+button.sort-button:hover:not(:disabled) {
+  background: none;
+  color: var(--color-foreground);
+  text-decoration: underline;
+}
+
+.sort-mark {
+  margin-inline-start: 4px;
+  color: var(--color-muted-foreground);
+  font-size: var(--text-xs);
+}
+
+[aria-sort="ascending"] .sort-mark,
+[aria-sort="descending"] .sort-mark {
+  color: var(--color-primary); /* 정렬 중인 열은 파랑 */
+}
+
 /* 품목 상세 모달(#225): 브라우저 기본 <dialog>. 여백·테두리를 0 으로 두고 안쪽 div 가 전부를 덮어, dialog 자신이 눌리면 바깥 클릭이다 */
 dialog.product-detail {
   width: min(560px, calc(100vw - 32px)); /* 360px 폭이면 328px, 좌우 16px 씩 남는다 */
