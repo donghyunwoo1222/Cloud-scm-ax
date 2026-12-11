@@ -6,10 +6,11 @@ import { apiList, ApiError, Meta } from "./api"; // 목록 API 호출, 서버 �
 import { S } from "./styles"; // 화면 공통 스타일
 
 // 목록 화면 공통 상태: 쪽 번호·검색어·비활성 포함 여부를 바꾸면 서버에서 다시 불러온다 (서버 규칙: 20개씩, 최신순)
-export function useList<T>(basePath: string, filters: Record<string, string> = {}, enabled = true) {
+// initial: 주소에서 읽은 검색어·비활성 포함으로 처음부터 그 조건을 조회한다 (재고 화면 저장된 보기, #452)
+export function useList<T>(basePath: string, filters: Record<string, string> = {}, enabled = true, initial: { q?: string; includeInactive?: boolean } = {}) {
   const [page, setPage] = useState(1); // 지금 쪽 (1부터)
-  const [q, setQ] = useState(""); // 적용된 검색어
-  const [includeInactive, setIncludeInactive] = useState(false); // 비활성 포함 보기 (기본은 숨김)
+  const [q, setQ] = useState(initial.q ?? ""); // 적용된 검색어
+  const [includeInactive, setIncludeInactive] = useState(initial.includeInactive ?? false); // 비활성 포함 보기 (기본은 숨김)
   const [rows, setRows] = useState<T[]>([]); // 이 쪽의 행들
   const [meta, setMeta] = useState<Meta | null>(null); // 쪽 정보 (전체 개수 등)
   const [error, setError] = useState<unknown>(null); // 불러오기 오류
