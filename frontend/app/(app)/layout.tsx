@@ -4,6 +4,7 @@ import Link from "next/link"; // 화면 이동 링크
 import { usePathname, useRouter } from "next/navigation"; // 지금 주소(현재 메뉴 표시), 로그아웃 후 이동
 import { ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react"; // 자식 화면 타입, 주소 읽는 부품 감싸기, 함수 고정, 처음·변경 때 실행, 포커스용 ref, 상태
 
+import { applyDensity, readDensity } from "../lib/density"; // 저장된 표 간격을 앱을 열 때 적용 (#440)
 import { ApiError, api } from "../lib/api"; // 공통 API 호출 함수·오류 종류
 import { Toc } from "../lib/chat"; // 안내 챗봇 목차 모양
 import { ChatPopup } from "../lib/chat-popup"; // 안내 챗봇 플로팅 버튼과 팝업
@@ -101,6 +102,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const openButton = useRef<HTMLButtonElement>(null); // 앱바의 햄버거 버튼 (닫을 때 포커스를 돌려준다)
   const closeButton = useRef<HTMLButtonElement>(null); // 드로어의 닫기 버튼 (열 때 포커스를 옮긴다)
   const restoreFocus = useRef(false); // 닫은 뒤 햄버거로 포커스를 돌려줄지 (닫는 순간에는 뒤 화면이 아직 inert 라 포커스가 안 들어간다)
+
+  useEffect(() => { applyDensity(readDensity()); }, []); // 표 간격: 저장된 선택을 한 번 적용
 
   useEffect(() => {
     // 화면이 열릴 때(그리고 다시 시도할 때): 로그인 상태 확인. 로그인 안 했으면 api 함수가 401 을 받아 로그인 화면으로 보낸다
