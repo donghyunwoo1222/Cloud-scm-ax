@@ -55,3 +55,16 @@ test("준비 중 항목은 화면이 없음", () => {
 test("화면 경로에 숫자 ID 가 들어가지 않는다", () => {
   for (const it of items) assert.ok(!/\/\d+(\/|$)/.test(it.screen ?? ""), `${it.id}: ${it.screen}`);
 });
+
+// SCM 규칙 안내(knowledge.md, #431)의 "화면:" 줄도 실제 화면이어야 챗봇 근거 링크가 깨지지 않는다
+test("규칙 안내 항목의 화면 경로에 page.tsx 가 있다", () => {
+  const knowledge = readFileSync(join(here, "../../../backend/app/guide/knowledge.md"), "utf8");
+  const blocks = knowledge.split(/^## /m).slice(1);
+  assert.ok(blocks.length > 0);
+  for (const block of blocks) {
+    const id = /^\[([A-Z0-9-]+)\]/.exec(block)?.[1] ?? block.split("\n")[0];
+    const screen = /^화면: (.+)$/m.exec(block)?.[1].trim() ?? "";
+    assert.ok(screen.startsWith("/"), `${id}: 화면 경로 필요`);
+    assert.ok(existsSync(join(appDir, ...screen.split("/").filter(Boolean), "page.tsx")), `${id}: ${screen} 에 page.tsx 없음`);
+  }
+});

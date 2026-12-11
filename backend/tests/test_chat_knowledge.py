@@ -16,7 +16,11 @@ from app.services.recommend import (  # 추천·안전재고 상수와 계산 �
     SERVICE_LEVEL_Z,
     calculate_recommendation,
 )
-from app.services.supplier_performance import MIN_SAMPLES, SUGGEST_GAP_DAYS, WINDOW_DAYS  # 실측 리드타임 상수
+from app.services.supplier_performance import (  # 실측 리드타임 상수
+    MIN_SAMPLES,
+    SUGGEST_GAP_DAYS,
+    WINDOW_DAYS,
+)
 
 TEXT = chat_guide.KNOWLEDGE_TEXT
 
