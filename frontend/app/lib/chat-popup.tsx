@@ -27,7 +27,7 @@ export function ChatPopup({ items, tocPending, menuOpen }: { items: GuideItem[];
 
   return (
     <div className="chat-popup no-print" inert={menuOpen}>
-      <button type="button" ref={launcher} className="chat-fab" aria-label="사용법 챗봇 열기"
+      <button type="button" ref={launcher} className="chat-fab" data-tour="chat-fab" aria-label="사용법 챗봇 열기"
         aria-haspopup="dialog" aria-expanded={open} aria-controls="chat-panel"
         onClick={() => { if (open) close(); else setOpen(true); }}>
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"

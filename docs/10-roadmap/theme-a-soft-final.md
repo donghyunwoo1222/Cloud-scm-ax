@@ -133,7 +133,7 @@
 | 1 | 카드(`.kpi-card`, `.rec-card`, `.tax-card`, `.table-box`, 대시보드 `page.module.css`) | 바깥 `border`를 없애고 `--shadow-sm` + `--radius-md`로 바탕과 나눈다. 카드 안의 표 줄 선은 유지 | 하 |
 | 2 | 표 | 머리 줄 바탕 `--color-muted`, 행 아래 선 `--color-border`, 칸 여백 `12px 14px`, 행 hover `--color-hover`, 선택 행 `--color-selected` | 하 |
 | 3 | 보조 버튼 | 지금 테두리 버튼을 `--color-secondary-bg` 바탕 버튼으로 바꾼다 | 하 |
-| 4 | 개선 제안 카드(`insights-card.tsx`) | 항목마다 `--color-background` 바탕의 둥근 줄(`--radius-sm`, `14px 16px`), 사이 간격 8px. 왼쪽 배지 + 관찰 문장, 오른쪽 "화면에서 고치기 →" | 하 |
+| 4 | 개선 제안 카드(`insights-card.tsx`) | 항목마다 `--color-muted` 바탕의 둥근 줄(`--radius-md`, `14px 16px`), 사이 간격 8px. 왼쪽 배지 + 관찰 문장, 오른쪽 "화면에서 고치기 →" | 하 |
 | 5 | 입력 오류 | 오류 입력칸 테두리 `--color-destructive`, 바로 아래에 둥근 안내 상자(`--color-destructive-bg` 바탕 + 글자색). `aria-invalid`, `aria-describedby` 연결 | 중 |
 | 6 | 휴대폰 하단 고정 버튼 | 입력 화면(발주서 작성·입고·출고)에서 729px 이하일 때 `임시 저장` + `승인 요청` 줄을 `position: sticky; bottom: 0`으로 고정한다. 주 버튼이 한 줄 전체를 차지한다. 챗봇 버튼(`--chat-bottom`)과 겹치지 않게 아래 여백을 확인한다 | 중 |
 | 7 | 휴대폰 표 → 카드 목록 | 재고·품목 표만 729px 이하에서 카드 목록으로 바꾼다. 위: 품목명(굵게) + 상태 배지 / SKU. 아래: 회색 둥근 상자 안에 현재고·발주 중·일평균 3칸. 나머지 표는 지금처럼 가로 스크롤 상자를 유지한다 | 상 |
