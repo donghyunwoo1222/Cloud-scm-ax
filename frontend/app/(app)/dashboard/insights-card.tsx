@@ -37,7 +37,7 @@ export function InsightsCard() {
         : items.length === 0 ? <p style={S.hint}>지금 기준으로 고칠 점이 없습니다. (자료가 부족한 품목은 진단하지 않습니다)</p>
         : (
           <>
-            <ul className={styles.reviewList} id="insights-list">
+            <ul className={`${styles.reviewList} ${styles.insightList}`} id="insights-list">
               {shown.map((i) => (
                 <li key={`${i.code}-${i.product_id ?? ""}-${i.supplier_id ?? ""}`}>
                   <p><strong>[{SEVERITY[i.severity]}]</strong> {i.target}</p>

@@ -165,6 +165,19 @@ a.firstTodo:hover {
   background: var(--color-foreground);
 }
 
+/* 점검 제안(#438): 줄마다 회색 둥근 상자로 묶는다. 재고 점검 목록(.reviewList)의 구분선 대신 쓴다 */
+.insightList {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.insightList li {
+  padding: 14px 16px;
+  border-top: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-muted);
+}
+
 .reviewToggle {
   margin-top: var(--space-sm);
 }

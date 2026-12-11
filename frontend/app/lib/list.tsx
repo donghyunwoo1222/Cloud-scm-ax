@@ -132,14 +132,16 @@ function fieldName(field: string, labels: Record<string, string>): string {
 }
 
 // 서버 오류를 그대로 보여준다. 입력값 오류면 어느 칸인지(labels 로 한글 이름)도 덧붙인다
-export function ErrorText({ error, labels = {} }: { error: unknown; labels?: Record<string, string> }) {
+// id 를 주면 입력칸의 aria-describedby 로 이어 붙일 수 있는 안내 상자(.error-box)로 그린다 (#438)
+export function ErrorText({ error, labels = {}, id }: { error: unknown; labels?: Record<string, string>; id?: string }) {
   if (!error) return null; // 오류 없음
-  if (!(error instanceof ApiError)) return <p role="alert" style={S.error}>알 수 없는 오류가 났습니다.</p>;
+  const look = id ? { id, className: "error-box" } : { style: S.error }; // 상자 모양 또는 기존 빨간 글자
+  if (!(error instanceof ApiError)) return <p role="alert" {...look}>알 수 없는 오류가 났습니다.</p>;
   const fields = Array.isArray(error.details) // details 가 [{field, reason}, ...] 모양이면
     ? (error.details as { field?: string }[]).map((d) => fieldName(d.field ?? "", labels)).filter(Boolean)
     : []; // 칸 이름만 모은다
   return (
-    <p role="alert" style={S.error}>
+    <p role="alert" {...look}>
       {error.message}
       {/* 서버 문장 그대로 (예: "이미 같은 SKU 의 품목이 있습니다.") */}
       {fields.length > 0 && ` (${fields.join(", ")})`}
