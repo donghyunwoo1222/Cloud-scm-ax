@@ -23,6 +23,8 @@ export const TOURS: Tour[] = [
         terms: [AVAILABLE, REORDER] },
       { target: "dashboard-review", title: "재고 점검",
         body: "너무 많이 쌓였거나(과잉재고) 오래 팔리지 않은(장기재고) 품목이에요. 기준 일수는 카드에 적혀 있어요." },
+      { target: "dashboard-insights", title: "점검 제안",
+        body: "판매·입출고·발주 기록에서 찾은 고치면 좋을 점을 보여 줘요. 제안의 '화면에서 고치기' 링크를 누르면 고칠 수 있는 화면으로 가요." },
     ],
   },
   {
@@ -64,6 +66,10 @@ export const TOURS: Tour[] = [
     ],
   },
 ];
+
+// 마지막 단계에서는 챗봇 버튼도 같은 테두리로 가리킨다 (data-tour 값은 chat-popup.tsx 의 버튼에 있다)
+export const CHAT_FAB_TARGET = "chat-fab";
+export const highlightsChatFab = (state: TourState, total: number) => state.open && total > 0 && state.step === total - 1;
 
 // 주소(pathname)에 맞는 안내. 화면 주소가 같을 때만 찾고(끝의 / 는 무시) 없으면 undefined
 export function tourForPath(pathname: string): Tour | undefined {

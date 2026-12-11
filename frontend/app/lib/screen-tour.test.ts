@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CLOSED, TOURS, keyToAction, markSeen, shouldAutoOpen, tourForPath, tourReducer, tourStorageKey, type TourAction, type TourState } from "./screen-tour.ts";
+import { CHAT_FAB_TARGET, CLOSED, TOURS, highlightsChatFab, keyToAction, markSeen, shouldAutoOpen, tourForPath, tourReducer, tourStorageKey, type TourAction, type TourState } from "./screen-tour.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const guide = readFileSync(join(here, "../../../backend/app/guide/guide.md"), "utf8");
@@ -82,7 +82,7 @@ test("안내 화면 주소는 실제 page.tsx 이고 guide.md 의 화면 줄에�
 
 test("모든 target 이 실제 화면 소스의 data-tour 에 있다", () => {
   const sources = [
-    "../(app)/dashboard/page.tsx", "../(app)/inventory/page.tsx", "../(app)/recommendations/page.tsx", "./po-form.tsx",
+    "../(app)/dashboard/page.tsx", "../(app)/dashboard/insights-card.tsx", "../(app)/inventory/page.tsx", "../(app)/recommendations/page.tsx", "./po-form.tsx",
   ].map((p) => readFileSync(join(here, p), "utf8")).join("\n");
   for (const t of TOURS) for (const s of t.steps) {
     assert.ok(sources.includes(`data-tour="${s.target}"`) || sources.includes(`tour="${s.target}"`), `${s.target} 대상 없음`);
@@ -97,4 +97,19 @@ test("앱바 버튼과 챗봇 연결은 같은 창 이벤트로 이어진다", (
   assert.match(card, /addEventListener\(TOUR_OPEN_EVENT/);
   assert.equal((layout.match(/<TourButton \/>/g) ?? []).length, 2); // 데스크톱 상단 바 + 모바일 앱바
   assert.match(panel, /mode === "guide" && screen === "home" && .*<ChatTourLink onOpen=\{onClose\} \/>/);
+});
+
+test("대시보드 안내에 점검 제안 단계가 있다", () => {
+  const steps = TOURS.find((t) => t.key === "dashboard")!.steps;
+  const i = steps.findIndex((s) => s.target === "dashboard-insights");
+  assert.ok(i > steps.findIndex((s) => s.target === "dashboard-review")); // 화면 순서: 재고 점검 카드 다음
+  assert.equal(steps[i].title, "점검 제안");
+});
+
+test("마지막 단계에서만 챗봇 버튼을 강조하고, 닫으면 끈다", () => {
+  assert.equal(highlightsChatFab({ open: true, step: 1 }, 3), false);
+  assert.equal(highlightsChatFab({ open: true, step: 2 }, 3), true);
+  assert.equal(highlightsChatFab(CLOSED, 3), false);
+  const popup = readFileSync(join(here, "chat-popup.tsx"), "utf8");
+  assert.ok(popup.includes(`data-tour="${CHAT_FAB_TARGET}"`)); // 챗봇 버튼에 표식이 있다
 });

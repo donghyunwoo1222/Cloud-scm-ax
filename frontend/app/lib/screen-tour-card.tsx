@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation"; // 지금 화면 주소
 import { KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 import styles from "./screen-tour.module.css";
-import { CLOSED, TOUR_OPEN_EVENT, keyToAction, markSeen, shouldAutoOpen, tourForPath, tourReducer, type TourAction, type TourState } from "./screen-tour";
+import { CHAT_FAB_TARGET, CLOSED, TOUR_OPEN_EVENT, highlightsChatFab, keyToAction, markSeen, shouldAutoOpen, tourForPath, tourReducer, type TourAction, type TourState } from "./screen-tour";
 
 // 저장소를 못 쓰면(비공개 창 등) null: 자동으로 열지 않고 기록도 건너뛴다
 function storage(): Storage | null {
@@ -91,14 +91,14 @@ export function ScreenTour() {
     const mark = () => {
       const el = document.querySelector(`[data-tour="${target}"]`);
       if (el === marked) return;
-      marked?.classList.remove(styles.active);
+      marked?.classList.remove(styles.active, styles.spot);
       marked?.removeAttribute("data-tour-active");
       marked = el;
-      el?.classList.add(styles.active);
+      el?.classList.add(styles.active, styles.spot);
       el?.setAttribute("data-tour-active", "true");
       if (el && !scrolled) { scrolled = true; el.scrollIntoView({ block: "start" }); }
       // 페이지 끝이라 더 못 올리면 대상이 아래쪽에 남는다: 그때는 카드를 위로 보낸다
-      if (el) setAtTop(el.getBoundingClientRect().top > window.innerHeight / 2);
+      if (el) { const r = el.getBoundingClientRect(); setAtTop((r.top + r.bottom) / 2 > window.innerHeight / 2); } // 대상의 가운데가 화면 아래쪽이면
     };
     mark();
     let frame = 0;
@@ -107,10 +107,20 @@ export function ScreenTour() {
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      marked?.classList.remove(styles.active);
+      marked?.classList.remove(styles.active, styles.spot);
       marked?.removeAttribute("data-tour-active");
     };
   }, [target]);
+
+  // 마지막 단계에서는 챗봇 버튼에도 같은 테두리 (없으면 아무 일 없음, 스크롤은 하지 않는다)
+  const fab = highlightsChatFab(state, total);
+  useEffect(() => {
+    if (!fab) return;
+    const el = document.querySelector(`[data-tour="${CHAT_FAB_TARGET}"]`);
+    el?.classList.add(styles.active);
+    el?.setAttribute("data-tour-active", "true");
+    return () => { el?.classList.remove(styles.active); el?.removeAttribute("data-tour-active"); };
+  }, [fab]);
 
   if (!tour || !state.open) return null;
   const step = tour.steps[state.step];

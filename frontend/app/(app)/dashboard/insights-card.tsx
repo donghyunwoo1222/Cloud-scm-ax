@@ -29,7 +29,7 @@ export function InsightsCard() {
 
   const shown = showAll ? items ?? [] : (items ?? []).slice(0, PREVIEW);
   return (
-    <section style={S.sectionCard} aria-labelledby="insights-title">
+    <section style={S.sectionCard} aria-labelledby="insights-title" data-tour="dashboard-insights">
       <h2 id="insights-title">점검 제안{items && items.length > 0 && <span style={S.hint}> ({items.length.toLocaleString()}건)</span>}</h2>
       <p style={S.hint}>판매·입출고·발주 기록에서 관찰한 숫자입니다. 원인을 단정하지 않고, 저장하거나 자동으로 바꾸지 않습니다.</p>
       {failed ? <p style={S.hint}>점검 제안을 불러오지 못했습니다.</p>
