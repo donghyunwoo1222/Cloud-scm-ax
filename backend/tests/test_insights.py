@@ -84,11 +84,12 @@ def test_safety_low_uses_same_suggestion_as_recommendations(client, world, sessi
 
 
 def test_demand_up_and_down(client, world, session):
-    """30일 판매 60(일평균 2.0). 위: 7일 안에 42 → 일평균 6.0, 3.0배. 아래: 7일 판매 0 → 0.0배."""
+    """30일 판매 60(일평균 2.0). 위: 7일 안 3일에 걸쳐 42 → 일평균 6.0, 3.0배. 아래: 7일 판매 0 → 0.0배."""
     up = add_product(session, world, "DU-1")
     add_move(session, world, up, "RECEIPT", "IN", 1000, OLD)
     add_move(session, world, up, "SALE", "OUT", 18, 20)
-    add_move(session, world, up, "SALE", "OUT", 42, 6)  # 6일 전 = 최근 7일(오늘 포함)의 첫날
+    for day in (6, 3, 1):  # 6일 전 = 최근 7일(오늘 포함)의 첫날
+        add_move(session, world, up, "SALE", "OUT", 14, day)
     down = add_product(session, world, "DD-1")
     add_move(session, world, down, "RECEIPT", "IN", 1000, OLD)
     add_move(session, world, down, "SALE", "OUT", 60, 7)  # 7일 전은 최근 7일 밖
@@ -98,6 +99,16 @@ def test_demand_up_and_down(client, world, session):
     assert i["severity"] == "MEDIUM" and i["observed"] == "최근 7일 일평균 6.0개, 최근 30일 일평균 2.0개 (3.0배)"
     j = find(data, "DEMAND_DOWN", "DD-1")
     assert j["severity"] == "LOW" and j["observed"] == "최근 7일 일평균 0.0개, 최근 30일 일평균 2.0개 (0.0배)"
+
+
+def test_one_bulk_sale_is_not_a_trend(client, world, session):
+    """하루에 몰린 큰 주문 한 번(어제 42)은 3.0배여도 급증으로 보지 않는다. 판매일이 최근 7일 중 3일 이상이어야 한다."""
+    p = add_product(session, world, "DB-1")
+    add_move(session, world, p, "RECEIPT", "IN", 1000, OLD)
+    add_move(session, world, p, "SALE", "OUT", 18, 20)
+    add_move(session, world, p, "SALE", "OUT", 42, 1)
+    session.commit()
+    assert find(get(client), "DEMAND_UP", "DB-1") is None
 
 
 def test_demand_change_needs_enough_sales_and_history(client, world, session):

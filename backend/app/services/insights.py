@@ -33,6 +33,7 @@ DEMAND_SHORT_DAYS = 7  # 최근 판매 흐름을 보는 기간 (오늘 포함 7�
 DEMAND_CHANGE_RATIO = 2  # 7일 일평균이 30일 일평균의 2배 이상이면 급증, 절반 이하면 급감 (임시값)
 DEMAND_MIN_SALES_30D = 30  # 30일 판매가 이보다 적으면 비율이 크게 흔들려 진단하지 않는다 (임시값, 일평균 1개)
 DEMAND_MIN_HISTORY_DAYS = 30  # 첫 기록 후 30일이 안 되면 30일 평균이 아직 없다
+DEMAND_MIN_SALE_DAYS = 3  # 급증은 최근 7일 중 판매가 있던 날이 3일 이상일 때만 (큰 주문 한 번은 흐름이 아니다, 임시값)
 LATE_RATE = 0.8  # 납기 준수율이 이보다 낮으면 진단 (임시값)
 MOQ_EXCESS_RATIO = 2  # 최소 주문량 때문에 필요량의 2배 이상을 사게 되면 진단 (임시값)
 
@@ -88,8 +89,10 @@ def _product_items(company_id: int, db: Session, today: date) -> list[dict]:
             avg7 = week.get(product.id, 0) / DEMAND_SHORT_DAYS
             ratio = avg7 / avg
             observed = f"최근 7일 일평균 {_one(avg7)}{unit}, 최근 30일 일평균 {_one(avg)}{unit} ({_one(ratio)}배)"
-            if ratio >= DEMAND_CHANGE_RATIO:
-                add("DEMAND_UP", "MEDIUM", observed, f"7일 일평균이 30일 일평균의 {DEMAND_CHANGE_RATIO}배 이상",
+            sale_days = sum(1 for day, qty in daily[product.id].items()
+                            if qty > 0 and (today - day).days < DEMAND_SHORT_DAYS)  # 최근 7일 중 판매가 있던 날 수
+            if ratio >= DEMAND_CHANGE_RATIO and sale_days >= DEMAND_MIN_SALE_DAYS:
+                add("DEMAND_UP", "MEDIUM", observed, f"7일 일평균이 30일 일평균의 {DEMAND_CHANGE_RATIO}배 이상, 최근 7일 중 판매한 날 {DEMAND_MIN_SALE_DAYS}일 이상",
                     "추천은 30일 평균이라 늘어난 판매를 늦게 따라갑니다. 일시적인지 확인하고, 계속되면 추천보다 넉넉히 발주하거나 안전재고를 늘리세요",
                     "/sales-analytics")
             elif ratio <= 1 / DEMAND_CHANGE_RATIO:
