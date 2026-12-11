@@ -3,7 +3,7 @@
 import Link from "next/link"; // 발주 입고 이력에서 발주서로 이동한다.
 import { FormEvent, useCallback, useEffect, useId, useRef, useState } from "react"; // 폼 제출, 불러오기, 현재고 안내 연결, 중복 방지, 상태
 
-import { api, apiList } from "./api"; // 공통 API 호출 함수
+import { api, ApiError, apiList } from "./api"; // 공통 API 호출 함수, 서버 오류
 import { useConfirmedPost } from "./confirmed-post"; // 멱등 키 + 확인 경고 재전송 (#190)
 import { Field } from "./field"; // 모바일에서 라벨이 테두리에 걸치는 입력 항목
 import { ErrorText } from "./list"; // 서버 오류 표시
@@ -99,6 +99,10 @@ export function MovementForm({ types, initialType = types[0] }: { types: Movemen
     }
   }
 
+  // 서버 오류가 수량 칸 때문인지(재고 부족, 또는 칸 이름이 quantity): 그 칸에 오류 표시를 달아 아래 안내 상자와 잇는다 (#438)
+  const quantityError = error instanceof ApiError && (error.code === "INSUFFICIENT_STOCK"
+    || (Array.isArray(error.details) && (error.details as { field?: string }[]).some((d) => d.field === "quantity")));
+
   return (
     <>
     <form className="form-compact field-form" onSubmit={submit} style={S.formGridWide}>
@@ -137,7 +141,8 @@ export function MovementForm({ types, initialType = types[0] }: { types: Movemen
             <option value="IN">증가 (실제가 더 많음)</option>
           </select></Field>
       )}
-      <Field label={`수량${product ? ` (재고 단위 ${product.unit})` : ""}*`} className="field-half"><input type="number" inputMode="numeric" min={1} step={1} value={quantity} aria-describedby={product ? stockStatusId : undefined} onChange={(e) => setQuantity(e.target.value)} />
+      <Field label={`수량${product ? ` (재고 단위 ${product.unit})` : ""}*`} className="field-half"><input type="number" inputMode="numeric" min={1} step={1} value={quantity} aria-invalid={quantityError || undefined}
+        aria-describedby={[product && stockStatusId, quantityError && "movement-error"].filter(Boolean).join(" ") || undefined} onChange={(e) => setQuantity(e.target.value)} />
         {preview && <span className="movement-preview" role="status">{preview}</span>}
         {/* 기록 전에 결과를 미리 보인다. 저장은 막지 않는다(서버가 판단) */}
       </Field>
@@ -149,7 +154,7 @@ export function MovementForm({ types, initialType = types[0] }: { types: Movemen
         <Field label="사유*"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="예: 실사 차이" /></Field>
       )}
       <Field label="메모" className="field-grow"><input value={memo} onChange={(e) => setMemo(e.target.value)} /></Field>
-      <button type="submit" disabled={busy}>{busy ? "등록 중…" : "등록"}</button>
+      <div className="sticky-actions"><button type="submit" disabled={busy}>{busy ? "등록 중…" : "등록"}</button></div>{/* 휴대폰에서는 화면 아래에 붙는다. 데스크톱에서는 감싼 상자가 없는 것처럼 그린다 (globals.css) */}
       {type === "ADJUSTMENT" && (
         <p className="reason-chips">
           <span>자주 쓰는 사유</span>
@@ -158,7 +163,7 @@ export function MovementForm({ types, initialType = types[0] }: { types: Movemen
         </p>
       )}
       <div style={S.fullRow}>
-        <ErrorText error={error} labels={labels} />
+        <ErrorText error={error} labels={labels} id="movement-error" />
       </div>
     </form>
     <RecentMovements types={types} refreshKey={savedCount} />

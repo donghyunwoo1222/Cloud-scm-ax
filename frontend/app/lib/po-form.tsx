@@ -317,7 +317,7 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
               <td style={S.num}>
                 <input type="number" inputMode="numeric" required min={1} step={1} max={line.box && units != null ? boxLimit(units) : MAX_ORDER_QUANTITY}
                   style={S.numInput} value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value })}
-                  data-qty-row={index + 1} aria-invalid={checked && !(count >= 1)} aria-label={`${index + 1}번 줄 ${suffix}`} />
+                  data-qty-row={index + 1} aria-invalid={checked && !(count >= 1)} aria-describedby={checked && !(count >= 1) ? "po-quantity-error" : undefined} aria-label={`${index + 1}번 줄 ${suffix}`} />
                 {line.box && <> {orderUnit}</>}{/* 단위 이름은 입력이 아니라 표시만 한다 */}
                 {!line.box && unit && <span style={S.sub}>재고 단위 ({unit})</span>}
                 {line.box && units != null && unit && (
@@ -334,7 +334,8 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
                   <>
                     <input type="text" inputMode="decimal" required style={S.numInput} value={line.unit_price} placeholder={decimals ? `0.${"0".repeat(decimals)}` : "0"}
                       onChange={(e) => setLine(index, { unit_price: fxPriceInput(line.unit_price, e.target.value, currency) })} aria-label={`${index + 1}번 줄 외화 단가${line.box ? ` (${orderUnit}당)` : ""}`}
-                      aria-invalid={checked && fxPriceProblem(currency, line.unit_price) !== null} />
+                      aria-invalid={checked && fxPriceProblem(currency, line.unit_price) !== null}
+                      aria-describedby={checked && fxPriceProblem(currency, line.unit_price) !== null ? "po-fx-error" : undefined} />
                     {line.box && <span style={S.sub}>/ {orderUnit}</span>}
                     {(() => { const p = toScaled(line.unit_price, decimals); return p !== null && count >= 1 ? <span style={S.sub}>금액 {formatScaled(BigInt(count) * p, decimals)} {currency}</span> : null; })()}{/* 줄에는 외화 금액만 */}
                   </>
@@ -365,8 +366,8 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
         )}{/* 수량이 비었거나 0인 줄만 지운다. 저장할 때 자동으로 빼지는 않는다 */}
       </div>
       {notice && <p role="status" style={S.hint}>{notice}</p>}
-      {quantityProblem && <p role="alert" style={S.error}>{quantityProblem}</p>}
-      {shownProblem && <p role="alert" style={S.error}>{shownProblem}</p>}
+      {quantityProblem && <p role="alert" id="po-quantity-error" className="error-box">{quantityProblem}</p>}
+      {shownProblem && <p role="alert" id="po-fx-error" className="error-box">{shownProblem}</p>}{/* 입력칸 아래 안내 상자. 칸은 aria-describedby 로 이 문장을 가리킨다 */}
 
       <fieldset style={{ ...S.sectionCard, minInlineSize: 0 }}>
         <legend>운송비·부대비용·특약</legend>
@@ -418,11 +419,11 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
         <p style={{ ...S.hint, marginBottom: 0 }}>예상 원가 = 품목 원화 합계 + 운송비 + 부대비용</p>
       </section>
 
-      <p data-tour="po-save" style={{ ...S.buttons, marginTop: "var(--space-md)" }}>
+      <p className="sticky-actions" data-tour="po-save" style={{ ...S.buttons, marginTop: "var(--space-md)" }}>{/* 휴대폰에서는 화면 아래에 붙는다 (globals.css) */}
         <button ref={saveButton} type="submit" disabled={busy} onClick={(e) => { if (blockEmptyQuantity()) e.preventDefault(); }}>{busy ? "저장 중…" : order ? "변경 저장" : "초안 저장"}</button>
         <Link href={order ? `/purchase-orders/${order.id}` : "/purchase-orders"} style={S.linkButtonGhost}>{order ? "발주서 상세로 돌아가기" : "발주 목록"}</Link>
       </p>
-      <ErrorText error={error} labels={PO_LABELS} />
+      <ErrorText error={error} labels={PO_LABELS} id="po-save-error" />
       {duplicate && <p><Link href={`/purchase-orders/${duplicate.purchase_order_id}`}>기존 발주서 {duplicate.po_number} 열기</Link></p>}
       {/* DUPLICATE_DRAFT: 문장은 위 ErrorText 가 보여주고, 여기서 기존 초안으로 가는 링크를 준다 */}
     </form>
