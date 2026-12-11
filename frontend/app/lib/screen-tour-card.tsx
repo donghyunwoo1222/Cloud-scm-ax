@@ -91,10 +91,10 @@ export function ScreenTour() {
     const mark = () => {
       const el = document.querySelector(`[data-tour="${target}"]`);
       if (el === marked) return;
-      marked?.classList.remove(styles.active);
+      marked?.classList.remove(styles.active, styles.spot);
       marked?.removeAttribute("data-tour-active");
       marked = el;
-      el?.classList.add(styles.active);
+      el?.classList.add(styles.active, styles.spot);
       el?.setAttribute("data-tour-active", "true");
       if (el && !scrolled) { scrolled = true; el.scrollIntoView({ block: "start" }); }
       // 페이지 끝이라 더 못 올리면 대상이 아래쪽에 남는다: 그때는 카드를 위로 보낸다
@@ -107,7 +107,7 @@ export function ScreenTour() {
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      marked?.classList.remove(styles.active);
+      marked?.classList.remove(styles.active, styles.spot);
       marked?.removeAttribute("data-tour-active");
     };
   }, [target]);

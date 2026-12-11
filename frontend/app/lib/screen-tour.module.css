@@ -1,10 +1,23 @@
 /* 화면별 첫 방문 안내. 색·간격은 globals.css 의 토큰만 쓴다 */
 
-/* 현재 단계의 대상 (screen-tour-card.tsx 가 클래스를 붙였다 뗀다). 화면을 어둡게 덮지 않는다 */
+/* 현재 단계의 대상 (screen-tour-card.tsx 가 클래스를 붙였다 뗀다) */
 .active {
   outline: 3px solid var(--color-primary);
   outline-offset: 4px;
   scroll-margin-top: 88px; /* 맨 위로 올릴 때 위쪽 앱바에 가리지 않게 (아래 안내 카드와 겹치지 않게 위로 올린다) */
+}
+
+/* 대상 바깥을 어둡게(스포트라이트). 큰 그림자라 클릭은 막지 않는다. 앱바(30) 위, 안내 카드(34)·챗봇(35) 아래 */
+/* .active.spot 두 겹: 카드 자체 그림자(한 겹 클래스)보다 앞서게 */
+.active.spot {
+  position: relative;
+  z-index: 31;
+  box-shadow: var(--shadow-sm), 0 0 0 100vmax rgb(25 31 40 / 45%);
+}
+
+/* 휴대폰 저장 버튼 줄은 sticky 를 유지해야 한다 */
+:global(.sticky-actions).active.spot {
+  position: sticky;
 }
 
 /* 안내 카드: 챗봇 버튼 바로 위 오른쪽 아래. 챗봇 변수는 .chat-popup 안에서만 정의돼 같은 값을 대체값으로 둔다 */
