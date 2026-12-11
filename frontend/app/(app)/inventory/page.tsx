@@ -9,6 +9,7 @@ import { api, apiList, Meta } from "../../lib/api"; // 공통 API 호출 함수
 import { useConfirmedPost } from "../../lib/confirmed-post"; // 멱등 키 (#190, 정정은 서버 경고가 없다)
 import { Field } from "../../lib/field"; // 모바일에서 라벨이 테두리에 걸리는 입력 항목
 import { ExportButton } from "../../lib/export-button"; // 내보내기 (#191)
+import { DensityToggle } from "../../lib/density-toggle"; // 표 간격 넓게/촘촘하게 (#440)
 import { ErrorText, ListControls, Pager, useList } from "../../lib/list"; // 목록 공통 부품
 import { CHANNEL_LABEL, TYPE_LABEL } from "../../lib/movement-form"; // 유형 이름
 import { STOCK_BADGE, StatusBadge } from "../../lib/status-badge"; // 색 + 글자 + 아이콘 상태 배지
@@ -249,6 +250,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group
             {Object.entries(STATUS_LABEL).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
         )} />
+      <DensityToggle />
       {group && <GroupSummary group={group} rows={stockReady && !stock.error ? stock.rows : null} total={stock.meta?.total ?? null} />}
       {stockReady && <ErrorText error={stock.error} />}{/* 현재 조건에서 난 오류만 보여준다. */}
       <div className="table-box">

@@ -59,9 +59,17 @@
   --section-gap: 24px; /* 화면 안 두 번째 제목 위 간격 */
   --field-gap: 16px; /* 폼 항목 사이 간격 */
   --field-row-gap: var(--field-gap); /* 폼 줄 사이(세로) 간격. 라벨이 테두리에 걸리는 폼은 모바일에서 더 둔다 */
+  --table-row-min: 46px; /* 표 행 높이(데스크톱, 넓게) */
 
   /* 폰트: Noto Sans KR 은 app/layout.tsx 에서 next/font 로 불러와 --font-noto-sans-kr 에 넣는다 */
   --font-sans: var(--font-noto-sans-kr), Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+}
+
+/* 표 간격 "촘촘하게"(#440): <html data-density="compact"> 일 때. 휴대폰에서는 행 높이를 쓰지 않아 영향이 없다 */
+:root[data-density="compact"] {
+  --table-row-min: 36px;
+  --section-gap: 16px;
+  --card-pad: 16px;
 }
 
 * {
@@ -635,6 +643,7 @@ tbody tr:hover {
   th,
   td {
     border: 1px solid var(--color-divider);
+    height: var(--table-row-min); /* 표 칸은 height 가 최소 높이처럼 동작한다 */
   }
 
   /* 칸선을 넣지 않는 표(대시보드의 발주 검토 품목): 예전처럼 줄 아래 선만 둔다 */
@@ -899,6 +908,10 @@ details.reason > p {
 
 /* 휴대폰(730px 미만): 터치 크기·앱바·드로어 */
 @media (max-width: 729px) {
+  .density-toggle {
+    display: none; /* 표 간격 전환은 데스크톱 전용 */
+  }
+
   :root {
     --control-min: 44px; /* 손가락으로 누르는 최소 크기 */
     --chip-min: 44px;
