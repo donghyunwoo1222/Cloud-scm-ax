@@ -2,28 +2,31 @@
    화면 코드에는 색 값을 직접 쓰지 않고 여기 변수(var(--…))만 쓴다. 다크 모드는 지원하지 않는다. */
 :root {
   /* 색 */
-  --color-primary: #2563eb; /* 파란 포인트: 주요 버튼, 포커스 테두리 */
-  --color-primary-hover: #1d4ed8; /* 주요 버튼에 마우스를 올렸을 때 */
+  --color-primary: #1f6ae0; /* 파란 포인트: 주요 버튼, 포커스 테두리 (흰 글자 5.0:1) */
+  --color-primary-hover: #1857c0; /* 주요 버튼에 마우스를 올렸을 때 */
   --color-on-primary: #ffffff; /* 파란 바탕 위 글자 */
-  --color-background: #f8fafc; /* 화면 바탕 */
+  --color-background: #f2f4f6; /* 화면 바탕 */
   --color-card: #ffffff; /* 카드·메뉴·입력칸 바탕 */
-  --color-foreground: #1e293b; /* 본문 글자 */
-  --color-muted: #e9eff8; /* 표 머리 줄 바탕 */
-  --color-muted-foreground: #475569; /* 보조 글자 (흰 바탕 대비 7.6:1) */
-  --color-border: #e2e8f0; /* 카드·표 구분선 */
-  --color-border-strong: #cbd5e1; /* 입력칸·보조 버튼 테두리 */
-  --color-hover: #f1f5f9; /* 표 줄·메뉴에 마우스를 올렸을 때 */
-  --color-selected: #eff6ff; /* 체크한 줄, 지금 보고 있는 메뉴 */
-  --color-link: #1d4ed8; /* 링크 글자 */
-  --color-destructive: #b91c1c; /* 오류·부족 글자 (위험색 글자는 이 값, 대비 4.5:1 이상) */
-  --color-destructive-bg: #fef2f2;
-  --color-warning: #b45309; /* 부족 숫자 글자 (흰 바탕 대비 약 5:1) */
-  --color-ok: #15803d; /* 성공·정상 글자 */
-  --color-ok-bg: #f0fdf4;
-  --color-unknown: #475569; /* 판단 불가 글자 */
-  --color-unknown-bg: #f1f5f9;
-  --color-info: #1d4ed8; /* 발주 필요 글자 */
-  --color-info-bg: #dbeafe;
+  --color-foreground: #191f28; /* 본문 글자 (흰 바탕 16.6:1) */
+  --color-muted: #f2f4f6; /* 표 머리 줄 바탕 */
+  --color-muted-foreground: #4e5968; /* 보조 글자 (흰 바탕 7.1:1, 화면 바탕 6.5:1) */
+  --color-border: #e5e8eb; /* 카드·표 구분선 */
+  --color-border-strong: #848e9a; /* 입력칸·칩 테두리 (흰 바탕 3.3:1, 화면 바탕 3.0:1) */
+  --color-divider: #d1d6db; /* 장식선: 표 칸선·안내 띠·상자 테두리 (입력칸이 아니라 대비 기준 대상 아님, 입력칸은 위 border-strong) */
+  --color-hover: #f4f6f8; /* 표 줄·메뉴에 마우스를 올렸을 때 */
+  --color-selected: #e8f3ff; /* 체크한 줄, 지금 보고 있는 메뉴 */
+  --color-link: #1b64da; /* 링크 글자 (흰 바탕 5.4:1, 화면 바탕 4.9:1) */
+  --color-destructive: #c81e3a; /* 오류·부족 글자 (흰 바탕 5.7:1) */
+  --color-destructive-bg: #fff1f2; /* (위 글자 5.2:1) */
+  --color-warning: #a24a07; /* 부족 숫자 글자 (흰 바탕 6.0:1) */
+  --color-warning-bg: #fef3c7; /* 경고 배경 (위 글자 5.4:1) */
+  --color-ok: #047857; /* 성공·정상 글자 (흰 바탕 5.5:1) */
+  --color-ok-bg: #ecfdf5; /* (위 글자 5.2:1) */
+  --color-unknown: #4e5968; /* 판단 불가 글자 */
+  --color-unknown-bg: #eceff2; /* (위 글자 6.2:1) */
+  --color-info: #1b64da; /* 발주 필요 글자 (흰 바탕 5.4:1) */
+  --color-info-bg: #e8f3ff; /* (위 글자 4.8:1) */
+  --color-secondary-bg: #e9ecef; /* 보조 버튼 바탕 */
 
   /* 간격 (업무 화면은 xs~lg 를 주로 쓴다) */
   --space-xs: 4px;
@@ -36,29 +39,39 @@
   --text-xs: 12px; /* 보조 설명, 배지 */
   --text-sm: 13px; /* 표 */
   --text-base: 14px; /* 본문 */
-  --text-lg: 16px; /* 카드 제목(h2) */
-  --text-xl: 22px; /* 화면 제목(h1) */
+  --text-lg: 17px; /* 카드 제목(h2) */
+  --text-xl: 24px; /* 화면 제목(h1) */
 
   /* 모서리·그림자 */
-  --radius-sm: 6px; /* 버튼·입력칸 */
-  --radius-md: 8px; /* 카드 */
+  --radius-sm: 10px; /* 버튼·입력칸·칩 */
+  --radius-md: 16px; /* 카드·표 상자 */
   --radius-full: 999px; /* 배지 */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 2px 8px rgba(25, 31, 40, 0.05);
 
   /* 누르는 칸의 최소 높이: 데스크톱은 촘촘하게, 730px 미만(휴대폰)은 손가락 크기 44px 로 올린다 (아래 @media) */
-  --control-min: 36px; /* 버튼·입력칸·선택칸·링크 버튼 */
-  --chip-min: 28px; /* 필터 칩처럼 표 위에 붙는 작은 버튼 */
+  --control-min: 40px; /* 버튼·입력칸·선택칸·링크 버튼 */
+  --chip-min: 32px; /* 필터 칩처럼 표 위에 붙는 작은 버튼 */
   --app-bar-height: 56px; /* 모바일 앱바 높이 */
 
   /* 화면 여백 토큰: 데스크톱 기본값, 730px 미만에서는 더 촘촘하게 (아래 @media) */
   --page-pad: 24px; /* 본문 좌우·위아래 여백 */
-  --card-pad: 16px; /* 카드 안 여백 */
-  --section-gap: 32px; /* 화면 안 두 번째 제목 위 간격 */
+  --card-pad: 20px; /* 카드 안 여백 */
+  --section-gap: 24px; /* 화면 안 두 번째 제목 위 간격 */
   --field-gap: 16px; /* 폼 항목 사이 간격 */
   --field-row-gap: var(--field-gap); /* 폼 줄 사이(세로) 간격. 라벨이 테두리에 걸리는 폼은 모바일에서 더 둔다 */
+  --table-row-min: 46px; /* 표 행 높이(데스크톱, 넓게) */
 
   /* 폰트: Noto Sans KR 은 app/layout.tsx 에서 next/font 로 불러와 --font-noto-sans-kr 에 넣는다 */
   --font-sans: var(--font-noto-sans-kr), Pretendard, -apple-system, "Malgun Gothic", sans-serif;
+}
+
+/* 표 간격 "촘촘하게"(#440): <html data-density="compact"> 일 때. 컴퓨터 화면에서만 적용해 휴대폰 간격은 그대로 둔다 */
+@media (min-width: 730px) {
+  :root[data-density="compact"] {
+    --table-row-min: 36px;
+    --section-gap: 16px;
+    --card-pad: 16px;
+  }
 }
 
 * {
@@ -125,13 +138,13 @@ a:hover {
   outline-offset: 2px;
 }
 
-/* 버튼: 기본은 흰 보조 버튼, 제출(type="submit") 버튼은 파란 주요 버튼 */
+/* 버튼: 기본은 회색 바탕 보조 버튼, 제출(type="submit") 버튼은 파란 주요 버튼 */
 button {
   min-height: var(--control-min);
   padding: 0 14px;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--color-card);
+  background: var(--color-secondary-bg);
   color: var(--color-foreground);
   font: inherit;
   font-weight: 500;
@@ -141,7 +154,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: var(--color-hover);
+  background: var(--color-border); /* 보조 버튼 바탕(#e9ecef)보다 한 단계 진하게 */
 }
 
 /* 글자처럼 보이는 버튼: 표 안에서 줄마다 테두리 버튼을 두지 않고 이름·짧은 글자로 동작을 건다(#149) */
@@ -279,9 +292,9 @@ button.status-tip:hover:not(:disabled) {
   grid-auto-columns: minmax(0, 1fr);
   gap: 1px;
   margin: var(--space-md) 0 0;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-divider);
   border-radius: var(--radius-sm);
-  background: var(--color-border-strong);
+  background: var(--color-divider);
   overflow: hidden;
 }
 
@@ -622,16 +635,17 @@ tbody tr:hover {
 
 /* 데스크톱 표: 바깥 테두리와 칸 사이 세로선으로 칸을 나눠 숫자를 세로로 비교하기 쉽게 한다.
    모바일(730px 미만)은 표 대신 압축 행을 쓰거나 가로 스크롤이라 그대로 둔다.
-   기존 구분선 색(--color-border)은 세로선으로 쓰면 거의 안 보여서 한 단계 진한 기존 변수를 쓴다(새 색은 만들지 않는다) */
+   기존 구분선 색(--color-border)은 세로선으로 쓰면 거의 안 보여서 한 단계 진한 장식선(--color-divider)을 쓴다. 입력칸용 border-strong 은 3:1 이라 표에는 너무 진하다 */
 @media (min-width: 730px) {
   table {
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-divider);
     border-collapse: collapse;
   }
 
   th,
   td {
-    border: 1px solid var(--color-border-strong);
+    border: 1px solid var(--color-divider);
+    height: var(--table-row-min); /* 표 칸은 height 가 최소 높이처럼 동작한다 */
   }
 
   /* 칸선을 넣지 않는 표(대시보드의 발주 검토 품목): 예전처럼 줄 아래 선만 둔다 */
@@ -896,12 +910,16 @@ details.reason > p {
 
 /* 휴대폰(730px 미만): 터치 크기·앱바·드로어 */
 @media (max-width: 729px) {
+  .density-toggle {
+    display: none; /* 표 간격 전환은 데스크톱 전용 */
+  }
+
   :root {
     --control-min: 44px; /* 손가락으로 누르는 최소 크기 */
     --chip-min: 44px;
     --page-pad: 16px; /* 본문 좌우 여백 24→16 */
-    --card-pad: 12px; /* 카드 안 여백 16→12 */
-    --section-gap: 24px; /* 큰 간격 32→24 */
+    --card-pad: 16px; /* 카드 안 여백 20→16 */
+    --section-gap: 20px; /* 큰 간격 24→20 */
     --field-gap: 12px; /* 폼 항목 간격 16→12 */
   }
 
@@ -1307,7 +1325,7 @@ details.reason > p {
 .po-paper {
   background: #fff;
   color: #222;
-  border: 1px solid var(--color-border-strong);
+  border: 1px solid var(--color-divider);
   padding: 22px 24px;
   font-size: 12px;
   line-height: 1.5;
@@ -1340,7 +1358,7 @@ details.reason > p {
 }
 
 /* 메일 미리보기 머리(#158): 메일 쓰기 창처럼 한 줄에 항목 하나, 줄 사이 구분선, 왼쪽 이름 칸 폭 고정 */
-.mail-head { margin: 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
+.mail-head { margin: 0; border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
 .mail-head > div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: var(--space-md); align-items: center; padding: var(--space-sm) var(--space-md); }
 .mail-head > div + div { border-top: 1px solid var(--color-border); }
 .mail-head dt { font-size: var(--text-sm); color: var(--color-muted-foreground); }
@@ -1601,8 +1619,8 @@ details.reason > p {
 .chat-q { margin: 0; justify-self: end; max-width: 90%; padding: var(--space-xs) var(--space-sm); background: var(--color-selected); border-radius: var(--radius-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-a { display: grid; gap: var(--space-xs); justify-items: start; }
 .chat-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } /* 답 글은 글자 그대로: 줄바꿈과 "1." 목록을 유지 */
-.chat-source { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); font-size: var(--text-sm); }
-.chat-result { display: grid; gap: var(--space-xs); width: 100%; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); }
+.chat-source { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); font-size: var(--text-sm); }
+.chat-result { display: grid; gap: var(--space-xs); width: 100%; min-width: 0; padding: var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-sm); }
 .chat-result-summary, .chat-result-empty { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .chat-result-empty { color: var(--color-muted-foreground); }
 .chat-result-scroll { overflow-x: auto; } /* 380px 패널에서 열이 많으면 옆으로 민다. 730px 미만에서는 card-table 이 카드로 바꾼다 */
@@ -1636,7 +1654,7 @@ details.reason > p {
 
 /* 발주 변경 이력: 한 번의 변경 = 카드 하나. 줄은 [항목 이름 | 이전 → 이후] 두 열 */
 /* "기록" 카드(#PR C): 변경 이력·메일 발송 이력 두 구역을 흰 카드 하나에 묶고, 묶음은 카드 대신 가는 구분선으로 나눈다 */
-.rec-card { margin-top: var(--space-lg); padding: var(--card-pad); background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); }
+.rec-card { margin-top: var(--space-lg); padding: var(--card-pad); background: var(--color-card); border: 1px solid transparent; border-radius: var(--radius-md); box-shadow: var(--shadow-sm); }
 .rec-card:not(:has(.rec-zone)) { display: none; } /* 구역이 하나도 없으면 빈 카드를 그리지 않는다 */
 .rec-card > h2 { margin-top: 0; }
 .rec-zone + .rec-zone { margin-top: var(--space-lg); }
@@ -1644,7 +1662,7 @@ details.reason > p {
 .cl-card { padding: var(--space-md) 0; border-top: 1px solid var(--color-border); }
 .cl-head { display: flex; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
 .cl-time { color: var(--color-muted-foreground); font-size: var(--text-sm); }
-.cl-badge { margin-left: auto; padding: 0 var(--space-sm); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); color: var(--color-muted-foreground); font-size: var(--text-xs); line-height: 20px; }
+.cl-badge { margin-left: auto; padding: 0 var(--space-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-full); color: var(--color-muted-foreground); font-size: var(--text-xs); line-height: 20px; }
 .cl-rows { list-style: none; margin: var(--space-sm) 0 0; padding: 0; }
 .cl-row { display: grid; grid-template-columns: 10em minmax(0, 1fr); column-gap: var(--space-md); row-gap: 2px; padding: var(--space-xs) 0; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
 .cl-label, .cl-before, .cl-none, .cl-arrow { color: var(--color-muted-foreground); }

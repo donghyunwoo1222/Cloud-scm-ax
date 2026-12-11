@@ -7,6 +7,7 @@ import { api, apiList } from "../../lib/api"; // 공통 API 호출 함수 (한 �
 import { ErrorText } from "../../lib/list"; // 서버 오류 문장
 import { seoulToday } from "../../lib/movement-form"; // 이력 링크에 서울 기준 오늘을 쓴다
 import { S, bodyRow } from "../../lib/styles"; // 화면 공통 스타일
+import { InsightsCard } from "./insights-card"; // 점검 제안 (#435)
 import styles from "./page.module.css"; // 오늘 할 일·재고 점검 모양
 
 // GET /api/v1/dashboard 응답 (backend/app/services/dashboard.py)
@@ -263,6 +264,8 @@ export default function Page() {
           </>
         )}
       </section>
+
+      <InsightsCard />
 
       <Link className={`kpi-card ${styles.monthRow}`} style={S.sectionCard}
         href={`/inventory?date_from=${month.month_start}&date_to=${month.month_end}#movement-history`}>

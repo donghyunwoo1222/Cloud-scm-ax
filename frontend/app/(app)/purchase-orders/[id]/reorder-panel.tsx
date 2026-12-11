@@ -64,7 +64,7 @@ export function ReorderPanel({ id, onClose }: { id: string; onClose: () => void 
           {draft && (
             <div role="status" style={{ borderInlineStart: "4px solid var(--color-warning)", paddingInlineStart: "var(--space-md)", paddingBlock: "var(--space-sm)", display: "grid", gap: "var(--space-sm)", justifyItems: "start" }}>
               <p style={{ margin: 0 }}>이 공급업체에 작성 중인 발주서 {draft.po_number} 가 있어요. 새 초안은 업체당 하나만 만들 수 있어요.</p>
-              <Link href={`/purchase-orders/${draft.id}`} style={{ display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", paddingInline: "var(--space-md)", borderRadius: "var(--radius-md, 6px)", background: "var(--color-primary)", color: "var(--color-on-primary)", textDecoration: "none", fontWeight: 600 }}>{/* 이동이지만 이 패널의 주 동작이라 버튼 모양 */}작성 중인 발주서 열기</Link>
+              <Link href={`/purchase-orders/${draft.id}`} style={{ display: "inline-flex", alignItems: "center", minHeight: "var(--control-min)", paddingInline: "var(--space-md)", borderRadius: "var(--radius-sm)", background: "var(--color-primary)", color: "var(--color-on-primary)", textDecoration: "none", fontWeight: 600 }}>{/* 이동이지만 이 패널의 주 동작이라 버튼 모양 */}작성 중인 발주서 열기</Link>
             </div>
           )}
           {!preview.supplier_active && <p role="alert" style={S.error}>비활성 공급업체라 새 발주서를 만들 수 없습니다.</p>}

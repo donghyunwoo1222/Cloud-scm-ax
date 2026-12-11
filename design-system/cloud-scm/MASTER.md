@@ -50,9 +50,9 @@
 **상태 표시** [DB: Color Only — 색만으로 정보를 전달하지 않는다]
 | 상태 | 글자 | 색 | 모양 |
 |------|------|----|------|
-| 부족 | "부족" | `#B91C1C` 글자 / `#FEF2F2` 배경 | 느낌표 원 SVG |
-| 정상 | "정상" | `#15803D` 글자 / `#F0FDF4` 배경 | 체크 SVG |
-| 판단 불가 | "판단 불가" + 사유 | `#475569` 글자 / `#F1F5F9` 배경 | 물음표 원 SVG |
+| 부족 | "부족" | `#C81E3A` 글자 / `#FFF1F2` 배경 | 느낌표 원 SVG |
+| 정상 | "정상" | `#047857` 글자 / `#ECFDF5` 배경 | 체크 SVG |
+| 판단 불가 | "판단 불가" + 사유 | `#4E5968` 글자 / `#ECEFF2` 배경 | 물음표 원 SVG |
 색 값은 [기본값]이다. 셋 다 흰 배경 대비 4.5:1 이상. 배지에는 항상 글자가 들어간다.
 
 **목업으로 정한 것** (2026-11-05, 발주 추천 2차 목업)
@@ -78,22 +78,22 @@
 
 | Role | Hex | CSS Variable |
 |------|-----|--------------|
-| Primary | `#2563EB` | `--color-primary` |
+| Primary | `#1F6AE0` | `--color-primary` |
 | On Primary | `#FFFFFF` | `--color-on-primary` |
 | Secondary | `#3B82F6` | `--color-secondary` |
 | On Secondary | `#000000` | `--color-on-secondary` |
 | Accent/CTA | `#EA580C` | `--color-accent` |
 | On Accent/CTA | `#000000` | `--color-on-accent` |
-| Background | `#F8FAFC` | `--color-background` |
-| Foreground | `#1E293B` | `--color-foreground` |
+| Background | `#F2F4F6` | `--color-background` |
+| Foreground | `#191F28` | `--color-foreground` |
 | Card | `#FFFFFF` | `--color-card` |
-| Card Foreground | `#1E293B` | `--color-card-foreground` |
-| Muted | `#E9EFF8` | `--color-muted` |
-| Muted Foreground | `#475569` | `--color-muted-foreground` |
-| Border | `#E2E8F0` | `--color-border` |
-| Destructive | `#DC2626` | `--color-destructive` |
+| Card Foreground | `#191F28` | `--color-card-foreground` |
+| Muted | `#F2F4F6` | `--color-muted` |
+| Muted Foreground | `#4E5968` | `--color-muted-foreground` |
+| Border | `#E5E8EB` | `--color-border` |
+| Destructive | `#C81E3A` | `--color-destructive` |
 | On Destructive | `#FFFFFF` | `--color-on-destructive` |
-| Ring | `#2563EB` | `--color-ring` |
+| Ring | `#1F6AE0` | `--color-ring` |
 
 **Color Notes:** Trust blue + orange CTA contrast [Accent adjusted from #F97316]
 
