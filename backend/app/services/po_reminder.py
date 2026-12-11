@@ -32,8 +32,8 @@ from app.services import (
     purchase_orders as po_service,  # 지연 판단(overdue_order_ids)·줄 응답(build_out)
 )
 from app.services.po_change_log import text_of  # 날짜 → 글자
-from app.services.products import product_label  # 품목 표기 (옵션 포함)
 from app.services.po_states import ACTION_STATES, STATUS_NAMES  # 독촉할 수 있는 상태, 상태 이름
+from app.services.products import product_label  # 품목 표기 (옵션 포함)
 from app.services.tenant import get_owned  # 회사 분리 (다른 회사 404)
 
 FAILED_TAIL = "발주서는 바뀌지 않았습니다."  # 실패 문장의 끝 (발주서 메일은 "승인됨 상태 그대로")

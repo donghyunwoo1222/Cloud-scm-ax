@@ -23,8 +23,11 @@ from app.services.export import (  # 서울 시각 글자, 사용자 id → 이�
     xlsx_cell,
 )
 from app.services.po_money import CURRENCIES  # 통화별 소수 자릿수
-from app.services.products import option_text, product_label  # 옵션 요약·품목 표기 (슬랙·챗봇과 같은 모양)
 from app.services.po_states import ACTION_STATES  # 문서를 만들 수 있는 상태 (#260)
+from app.services.products import (  # 옵션 요약·품목 표기 (슬랙·챗봇과 같은 모양)
+    option_text,
+    product_label,
+)
 from app.services.tenant import get_owned  # 회사 조건이 붙은 조회
 
 DIGITS = "영일이삼사오육칠팔구"  # 숫자 → 한글
