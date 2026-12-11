@@ -26,3 +26,8 @@ test("다른 조합·키 반복은 저장 단축키가 아니다", () => {
   assert.equal(isSaveShortcut({ ...key, repeat: true }), false);
   assert.equal(isSaveShortcut({ ...key, key: "a" }), false);
 });
+
+// #454 (지시서 6장 D): 앞쪽 줄 수량 칸 Enter 는 다음 줄 수량 칸으로 간다. 단가 칸·품목 검색 칸은 위 규칙 그대로
+test("앞쪽 줄 수량 칸 Enter 는 다음 줄로 간다", () => assert.equal(enterAction({ ...base, inLastRow: false, qtyField: true }), "nextLine"));
+test("마지막 줄 수량 칸은 다음 줄 대신 줄을 추가한다(#358 그대로)", () => assert.equal(enterAction({ ...base, qtyField: true }), "addLine"));
+test("한글 조합 중이면 수량 칸이어도 무시한다", () => assert.equal(enterAction({ ...base, inLastRow: false, qtyField: true, composing: true }), "ignore"));

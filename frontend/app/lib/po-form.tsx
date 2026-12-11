@@ -141,10 +141,16 @@ export function PoForm({ order }: { order?: PurchaseOrder }) {
       combobox: el.getAttribute("role") === "combobox",
       inLastRow: !!row && row === row.parentElement?.lastElementChild,
       lastRowHasProduct: lines[lines.length - 1]?.product_id !== "",
+      qtyField: el.hasAttribute("data-qty-row"),
     });
     if (action === "ignore") return;
     event.preventDefault();
     if (action === "addLine") { addLine(); setFocusLine(lines.length + 1); }
+    if (action === "nextLine") { // 다음 줄 수량 칸으로 옮기고 값을 골라 둬 바로 덮어쓸 수 있게 한다 (#454)
+      const next = event.currentTarget.querySelector<HTMLInputElement>(`[data-qty-row="${Number(el.getAttribute("data-qty-row")) + 1}"]`);
+      next?.focus();
+      next?.select();
+    }
   }
 
   function setLine(index: number, patch: Partial<Line>) {

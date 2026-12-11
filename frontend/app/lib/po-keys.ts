@@ -7,11 +7,13 @@ export type EnterInput = {
   combobox: boolean; // 품목 검색 칸인지
   inLastRow: boolean; // 마지막 품목 줄 안인지
   lastRowHasProduct: boolean; // 마지막 줄에 품목을 이미 골랐는지
+  qtyField?: boolean; // 수량 칸인지 (#454: 앞쪽 줄 수량 칸 Enter 는 다음 줄로)
 };
 
-// 예) 마지막 줄 수량 칸에서 Enter → "addLine", 공급업체 메모 칸에서 Enter → "block"(제출 막기), 조합 중 → "ignore"
-export function enterAction(i: EnterInput): "ignore" | "block" | "addLine" {
+// 예) 마지막 줄 수량 칸에서 Enter → "addLine", 1번 줄 수량 칸에서 Enter → "nextLine", 공급업체 메모 칸에서 Enter → "block"(제출 막기), 조합 중 → "ignore"
+export function enterAction(i: EnterInput): "ignore" | "block" | "addLine" | "nextLine" {
   if (i.composing || i.handled || i.kind === "other") return "ignore"; // 조합 확정 Enter·후보 선택·버튼 Enter 는 건드리지 않는다
+  if (!i.combobox && !i.inLastRow && i.qtyField) return "nextLine"; // 앞쪽 줄 수량 칸: 다음 줄 수량 칸으로
   if (i.combobox || !i.inLastRow || !i.lastRowHasProduct) return "block"; // 실수 제출만 막는다
   return "addLine";
 }
