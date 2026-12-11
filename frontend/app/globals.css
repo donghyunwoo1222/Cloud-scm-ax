@@ -5,10 +5,10 @@
   --color-primary: #1f6ae0; /* 파란 포인트: 주요 버튼, 포커스 테두리 (흰 글자 5.0:1) */
   --color-primary-hover: #1857c0; /* 주요 버튼에 마우스를 올렸을 때 */
   --color-on-primary: #ffffff; /* 파란 바탕 위 글자 */
-  --color-background: #f2f4f6; /* 화면 바탕 */
+  --color-background: #f7f8fa; /* 화면 바탕 (#f2f4f6 은 회색 보조 버튼·표 머리와 거의 같아 요소가 묻혀서 한 단계 밝게, #449) */
   --color-card: #ffffff; /* 카드·메뉴·입력칸 바탕 */
   --color-foreground: #191f28; /* 본문 글자 (흰 바탕 16.6:1) */
-  --color-muted: #f2f4f6; /* 표 머리 줄 바탕 */
+  --color-muted: #f2f4f6; /* 흰 카드 안의 옅은 회색 바탕(개선 제안 줄 등). 표 머리 줄은 --color-table-head */
   --color-muted-foreground: #4e5968; /* 보조 글자 (흰 바탕 7.1:1, 화면 바탕 6.5:1) */
   --color-border: #e5e8eb; /* 카드·표 구분선 */
   --color-border-strong: #848e9a; /* 입력칸·칩 테두리 (흰 바탕 3.3:1, 화면 바탕 3.0:1) */
@@ -26,7 +26,8 @@
   --color-unknown-bg: #eceff2; /* (위 글자 6.2:1) */
   --color-info: #1b64da; /* 발주 필요 글자 (흰 바탕 5.4:1) */
   --color-info-bg: #e8f3ff; /* (위 글자 4.8:1) */
-  --color-secondary-bg: #e9ecef; /* 보조 버튼 바탕 */
+  --color-secondary-bg: #e8ebee; /* 보조 버튼 바탕 */
+  --color-table-head: #e8edf3; /* 표 머리 줄 바탕: 화면 바탕·흰 본문과 구분되는 연한 회청 (위 보조 글자 6.0:1) */
 
   /* 간격 (업무 화면은 xs~lg 를 주로 쓴다) */
   --space-xs: 4px;
@@ -143,7 +144,7 @@ a:hover {
 button {
   min-height: var(--control-min);
   padding: 0 14px;
-  border: 1px solid transparent;
+  border: 1px solid var(--color-divider); /* 회색 바탕 위에서도 버튼 가장자리가 보이게 (#449) */
   border-radius: var(--radius-sm);
   background: var(--color-secondary-bg);
   color: var(--color-foreground);
@@ -155,7 +156,7 @@ button {
 }
 
 button:hover:not(:disabled) {
-  background: var(--color-border); /* 보조 버튼 바탕(#e9ecef)보다 한 단계 진하게 */
+  background: var(--color-divider); /* 보조 버튼 바탕보다 한 단계 진하게 */
 }
 
 /* 글자처럼 보이는 버튼: 표 안에서 줄마다 테두리 버튼을 두지 않고 이름·짧은 글자로 동작을 건다(#149) */
@@ -624,7 +625,7 @@ td {
 }
 
 th {
-  background: var(--color-muted);
+  background: var(--color-table-head);
   color: var(--color-muted-foreground);
   font-weight: 500;
   white-space: nowrap;
@@ -639,6 +640,7 @@ tbody tr:hover {
    기존 구분선 색(--color-border)은 세로선으로 쓰면 거의 안 보여서 한 단계 진한 장식선(--color-divider)을 쓴다. 입력칸용 border-strong 은 3:1 이라 표에는 너무 진하다 */
 @media (min-width: 730px) {
   table {
+    background: var(--color-card); /* 화면 바탕 위에 바로 놓인 표도 본문은 흰색 */
     border: 1px solid var(--color-divider);
     border-collapse: collapse;
   }
