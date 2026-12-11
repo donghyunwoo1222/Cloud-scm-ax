@@ -10,6 +10,7 @@ shortcut: 한 사람이 받는 글은 종류마다 상위 MAX_LINES 개까지. �
 """
 
 import logging  # 사유 코드 한 줄
+from collections.abc import Collection  # 자동 초안 발주번호 묶음
 from datetime import (  # 오늘(인자로 받아 테스트가 고정), 회신 조회 시작 시각
     UTC,
     date,
@@ -32,7 +33,8 @@ from app.models import (  # 발주서, 변경 이력(회신), 공급업체, 사�
     Supplier,
     User,
 )
-from app.services import (  # 사용자 목록·보내기·글 도구, 켜짐 여부, [승인] 버튼
+from app.services import (  # 자동 초안, 사용자 목록·보내기·글 도구, 켜짐 여부, [승인] 버튼
+    auto_draft,
     slack_approve,
     slack_digest,
     slack_link,
@@ -42,6 +44,7 @@ from app.services import (  # 사용자 목록·보내기·글 도구, 켜짐 �
 log = logging.getLogger(__name__)
 
 MAX_LINES = 10  # 한 통에 넣는 최대 줄 수
+AUTO_LABEL = "자동 초안"  # 오늘 아침 자동으로 만든 초안의 표시 (#314 3단계)
 DRAFT_OLD_DAYS = 2  # 만든 지 이만큼(일) 지난 DRAFT 를 "승인 대기"로 본다 (임시값, 사용해 보고 조정)
 REPLY_FIELDS = ("supplier_confirmed_at", "supplier_due_date")  # 공급업체 회신이 남기는 변경 이력 칸 (po_change_log)
 
@@ -92,20 +95,21 @@ def find_approval(company_id: int, today: date) -> list[tuple[str, list[str]]]:
     return [(line, cells) for _, line, cells in approval_rows(company_id)]
 
 
-def approval_rows(company_id: int) -> list[tuple[str, str, list[str]]]:
-    """승인 대기 DRAFT 의 (발주번호, 글 한 줄, 표 칸들). 발주번호는 [승인] 버튼 value 로도 쓴다(#314)."""
+def approval_rows(company_id: int, fresh: Collection[str] = ()) -> list[tuple[str, str, list[str]]]:
+    """승인 대기 DRAFT 의 (발주번호, 글 한 줄, 표 칸들). 발주번호는 [승인] 버튼 value 로도 쓴다(#314).
+    fresh: 오늘 아침 만든 자동 초안 발주번호. 만든 지 하루도 안 됐어도 바로 넣고 '자동 초안'으로 표시한다(#314 3단계)."""
     now = datetime.now(UTC)
     with ReadSessionLocal() as db:
         rows = db.execute(
             select(PurchaseOrder.po_number, Supplier.name.label("supplier_name"), PurchaseOrder.created_at)
             .join(Supplier, Supplier.id == PurchaseOrder.supplier_id)
             .where(PurchaseOrder.company_id == company_id, PurchaseOrder.status == "DRAFT",
-                   PurchaseOrder.created_at <= now - timedelta(days=DRAFT_OLD_DAYS))
-            .order_by(PurchaseOrder.created_at, PurchaseOrder.id)
+                   (PurchaseOrder.created_at <= now - timedelta(days=DRAFT_OLD_DAYS)) | PurchaseOrder.po_number.in_(list(fresh)))
+            .order_by(PurchaseOrder.po_number.in_(list(fresh)).desc(), PurchaseOrder.created_at, PurchaseOrder.id)  # 오늘 자동 초안 먼저(10줄에 잘려 버튼이 빠지지 않게), 그다음 오래된 것부터
         ).all()
         db.rollback()
-    return [(r.po_number, f"{_name(r)} · 작성 후 {(now - r.created_at).days}일 지남",
-             [r.po_number, r.supplier_name, f"{(now - r.created_at).days}일"]) for r in rows]
+    return [(r.po_number, f"{_name(r)} · " + (AUTO_LABEL if r.po_number in fresh else f"작성 후 {(now - r.created_at).days}일 지남"),
+             [r.po_number, r.supplier_name, AUTO_LABEL if r.po_number in fresh else f"{(now - r.created_at).days}일"]) for r in rows]
 
 
 def find_reply(company_id: int, today: date) -> list[tuple[str, list[str]]]:
@@ -164,8 +168,10 @@ def _admin_ids() -> set[int]:
     return ids
 
 
-def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date, counts: dict[str, int]) -> None:
-    """한 종류를 회사별로 찾아 사람마다 한 통 보낸다. 한 회사·한 사람의 실패는 다른 쪽을 막지 않는다."""
+def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date, counts: dict[str, int],
+              fresh: dict[int, list[str]] | None = None) -> None:
+    """한 종류를 회사별로 찾아 사람마다 한 통 보낸다. 한 회사·한 사람의 실패는 다른 쪽을 막지 않는다.
+    fresh: 회사 id → 오늘 만든 자동 초안 발주번호 (승인 대기 종류만 쓴다)."""
     endpoint, title, path = KINDS[kind]
     admins = _admin_ids() if kind == "approval" else None  # 승인 대기는 관리자에게만
     for company_id, people in targets.items():
@@ -176,7 +182,7 @@ def send_kind(kind: str, targets: dict[int, list[tuple[int, str]]], today: date,
         numbers: list[str] = []  # [승인] 버튼을 붙일 발주번호 (승인 대기 종류만)
         try:
             if kind == "approval":
-                rows = approval_rows(company_id)
+                rows = approval_rows(company_id, (fresh or {}).get(company_id, ()))
                 found, numbers = [(line, cells) for _, line, cells in rows], [n for n, _, _ in rows[:MAX_LINES]]  # 글에 보이는 줄에만 버튼
             else:
                 found = FINDERS[kind](company_id, today)
@@ -204,11 +210,12 @@ def send_all(today: date) -> dict[str, int]:
     if not slack_link.enabled():  # SLACK_ENABLED 꺼짐 또는 SLACK_TEAM_ID 비어 있음
         log.info("slack_notify disabled")
         return {}
-    counts = dict(slack_digest.send_digests(today))  # 아침 추천 요약 (자체 키로 중복 방지)
     targets = slack_digest._targets()  # 연결 완료 + 허용 워크스페이스 + 활성 사용자
+    fresh = {cid: auto_draft.create_for(cid, today) for cid in targets}  # 자동 초안 먼저: 아침 추천 줄에 '작성 중 발주서'로 보이고 승인 대기에 바로 오른다
+    counts = dict(slack_digest.send_digests(today))  # 아침 추천 요약 (자체 키로 중복 방지)
     for kind in KINDS:
         try:
-            send_kind(kind, targets, today, counts)
+            send_kind(kind, targets, today, counts, fresh)
         except Exception as exc:  # noqa: BLE001  한 종류 전체 실패도 다음 종류를 막지 않는다
             log.warning("slack_notify kind=%s outcome=ERROR error=%s", kind, type(exc).__name__)
             counts["ERROR"] = counts.get("ERROR", 0) + 1
