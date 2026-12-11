@@ -10,6 +10,7 @@ import { useConfirmedPost } from "../../lib/confirmed-post"; // 멱등 키 (#190
 import { Field } from "../../lib/field"; // 모바일에서 라벨이 테두리에 걸리는 입력 항목
 import { ExportButton } from "../../lib/export-button"; // 내보내기 (#191)
 import { DensityToggle } from "../../lib/density-toggle"; // 표 간격 넓게/촘촘하게 (#440)
+import { replaceQuery } from "../../lib/url-query"; // 상태·검색어·비활성 포함을 주소에 담는다 (#452)
 import { ErrorText, ListControls, Pager, useList } from "../../lib/list"; // 목록 공통 부품
 import { CHANNEL_LABEL, TYPE_LABEL } from "../../lib/movement-form"; // 유형 이름
 import { STOCK_BADGE, StatusBadge } from "../../lib/status-badge"; // 색 + 글자 + 아이콘 상태 배지
@@ -95,17 +96,21 @@ function Inventory() {
   const from = params.get("date_from") ?? "";
   const to = params.get("date_to") ?? "";
   const group = (params.get("group") ?? "").trim().toUpperCase().slice(0, 50); // 품목 화면의 그룹 코드 링크 (예: /inventory?group=TS-BASIC)
-  return <InventoryBody key={JSON.stringify([initial, historyId, from, to, group])}
-    initialStatus={initial} historyId={historyId} initialFrom={from} initialTo={to} group={group} />;
+  const q = (params.get("q") ?? "").trim().slice(0, 100); // 저장된 보기의 검색어 (#452)
+  const inactive = params.get("include_inactive") === "true"; // 저장된 보기의 비활성 포함
+  // 상태·검색어·비활성 포함은 화면이 직접 주소를 고치므로 key 에 넣지 않는다(넣으면 고칠 때마다 화면을 새로 만들어 입력 초점을 잃는다)
+  // shortcut: 화면이 열린 채 다른 q 링크로 들어오면 검색어는 그대로다. 그런 링크가 생기면 q 도 상태처럼 주소에서 바로 읽는다
+  return <InventoryBody key={JSON.stringify([historyId, from, to, group])}
+    status={initial} initialQ={q} initialInactive={inactive} historyId={historyId} initialFrom={from} initialTo={to} group={group} />;
 }
 
-function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group }: {
-  initialStatus: string; historyId: string; initialFrom: string; initialTo: string; group: string;
+function InventoryBody({ status, initialQ, initialInactive, historyId, initialFrom, initialTo, group }: {
+  status: string; initialQ: string; initialInactive: boolean; historyId: string; initialFrom: string; initialTo: string; group: string;
 }) {
-  const [status, setStatus] = useState(initialStatus); // 고른 상태 ("" 이면 전체). 처음 값은 주소에서
+  // status: 고른 상태 ("" 이면 전체). 주소가 원본이라 고르면 주소를 고치고, 대시보드 링크로 들어와도 바로 바뀐다
   // 상태·검색 결과를 한 쪽에 10품목씩. 그룹을 고르면 같은 상품의 옵션을 한 화면에 모아 보도록 100개까지
-  const stock = useList<Stock>("/stock", { status, page_size: group ? "100" : "10", include_value: "true", group_code: group });
-  const [searchText, setSearchText] = useState(""); // 검색창에 적는 값은 즉시 표시한다
+  const stock = useList<Stock>("/stock", { status, page_size: group ? "100" : "10", include_value: "true", group_code: group }, true, { q: initialQ, includeInactive: initialInactive });
+  const [searchText, setSearchText] = useState(initialQ); // 검색창에 적는 값은 즉시 표시한다 (처음 값은 주소에서)
   const { q: appliedSearch, search: searchStock } = stock; // 현재 요청의 검색어와 검색 함수를 가져온다
   const waitingForSearch = searchText.trim() !== appliedSearch; // 입력을 적용하기 전에는 이전 결과를 숨긴다
   const stockReady = !waitingForSearch && stock.isCurrent; // 현재 입력과 조건에 맞는 응답인지 확인한다
@@ -115,6 +120,12 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group
     const timer = window.setTimeout(() => searchStock(searchText), 300); // 입력이 멈춘 뒤 첫 쪽을 조회한다
     return () => window.clearTimeout(timer); // 다시 입력하거나 화면을 닫으면 이전 타이머를 취소한다
   }, [waitingForSearch, searchStock, searchText]);
+  const { setPage: setStockPage, includeInactive } = stock;
+  useEffect(() => setStockPage(1), [status, setStockPage]); // 상태가 바뀌면(고르거나 링크로 들어오거나) 1쪽부터 본다
+  useEffect(() => {
+    if (waitingForSearch) return; // 입력을 적용하기 전에는 주소를 고치지 않는다 (처음 열 때 주소의 q 를 지우지 않게)
+    replaceQuery({ q: appliedSearch, include_inactive: includeInactive ? "true" : "" }); // 적용된 검색어·비활성 포함을 주소에 남긴다
+  }, [waitingForSearch, appliedSearch, includeInactive]);
   const [historyProduct, setHistoryProduct] = useState<ProductOption | undefined>(() =>
     /^[1-9]\d{0,9}$/.test(historyId) ? { id: Number(historyId), sku: "", name: "" } : undefined);
   const productId = historyProduct ? String(historyProduct.id) : ""; // 이력 필터: 품목
@@ -245,7 +256,7 @@ function InventoryBody({ initialStatus, historyId, initialFrom, initialTo, group
       <ListControls tour="inventory-filter" placeholder="품목명·SKU·옵션 검색" onSearch={searchStock} searchInput={{ value: searchText, onChange: setSearchText, maxLength: 100 }}
         includeInactive={stock.includeInactive} onToggleInactive={stock.toggleInactive}
         tableFilter={(
-          <select aria-label="재고 상태" value={status} onChange={(e) => { setStatus(e.target.value); stock.setPage(1); }} style={{ maxWidth: "100%" }}>
+          <select aria-label="재고 상태" value={status} onChange={(e) => replaceQuery({ status: e.target.value })} style={{ maxWidth: "100%" }}>
             <option value="">전체 상태</option>
             {Object.entries(STATUS_LABEL).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
           </select>
