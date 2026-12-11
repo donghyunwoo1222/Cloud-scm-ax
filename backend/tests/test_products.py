@@ -199,3 +199,29 @@ def test_anonymous_is_401(client, world):
     """로그인 안 함 → 401."""
     assert client.get(URL).status_code == 401
     assert client.post(URL, json=new_product(world)).status_code == 401
+
+
+# ----- #456 (지시서 6장 C-2): 품목 표 숫자 열 서버 정렬 -----
+def test_list_sort_by_number_before_paging(client, world, session, b_product):
+    """sort=-unit_cost 는 쪽을 나누기 전에 전체를 큰 순으로. 같은 값은 최신순, 다른 회사·허용 밖 값은 섞이지 않는다."""
+    company_id = world["a_company"].id
+    slow = Supplier(company_id=company_id, name="느린 업체", lead_time_days=30)
+    session.add(slow)
+    session.flush()
+    session.add_all([
+        Product(company_id=company_id, sku="S-1", name="a", unit="개", unit_cost=300, safety_stock=5, default_supplier_id=world["a_supplier"].id),
+        Product(company_id=company_id, sku="S-2", name="b", unit="개", unit_cost=900, safety_stock=1, default_supplier_id=slow.id),
+        Product(company_id=company_id, sku="S-3", name="c", unit="개", unit_cost=100, safety_stock=9, default_supplier_id=world["a_supplier"].id),
+    ])
+    session.commit()
+    login_as(client)
+
+    def skus(sort, **extra):
+        return [p["sku"] for p in client.get(URL, params={"sort": sort, **extra}).json()["data"]]
+
+    assert skus("-unit_cost") == ["S-2", "S-1", "S-3"]  # 단가 큰 순
+    assert skus("unit_cost") == ["S-3", "S-1", "S-2"]  # 작은 순
+    assert skus("-safety_stock") == ["S-3", "S-1", "S-2"]  # 안전재고 큰 순
+    assert skus("-lead_time")[0] == "S-2"  # 리드타임은 기본 공급업체의 값(30일)으로
+    assert skus("-unit_cost", page=2, page_size=1) == ["S-1"]  # 2쪽도 전체 기준 정렬의 2번째
+    assert client.get(URL, params={"sort": "-price"}).status_code == 422  # 허용 밖 열은 거절
