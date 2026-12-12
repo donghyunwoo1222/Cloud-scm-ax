@@ -1,0 +1,86 @@
+/* 시작하기 체크리스트: 제목 줄, 진행 막대, 단계 목록 */
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.head h2 {
+  margin: 0;
+}
+
+/* 글자만 있는 보조 버튼 (눌러야 한다는 게 보이도록 밑줄) */
+.hide {
+  min-height: 44px;
+  padding: 0 var(--space-sm);
+  border: 0;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bar {
+  height: var(--space-sm);
+  margin-block: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-muted);
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 좁은 화면에서는 버튼이 아래 줄로 내려간다 */
+.list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-block: var(--space-sm);
+}
+
+.list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border: 1px solid var(--color-divider);
+  border-radius: 50%;
+}
+
+.markDone {
+  border-color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.state {
+  color: var(--color-muted-foreground);
+  font-weight: 400;
+}
