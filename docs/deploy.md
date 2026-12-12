@@ -58,7 +58,7 @@ DB 풀은 접속을 여러 요청이 재사용할 수 있게 보관하는 묶음
 
 ## 슬랙 연결
 
-슬랙 기능(봇에게 DM으로 발주 문장을 보내고 버튼으로 확인)은 코드에 들어 있지만 배포에서는 꺼져 있다(`SLACK_ENABLED` 기본 `false`). 켜려면 슬랙 앱을 만들고 Render 환경 변수를 채운다. 값(토큰·비밀)은 이 문서와 저장소에 적지 않고 슬랙 화면과 Render 화면에만 입력한다.
+슬랙 기능(봇에게 DM으로 발주 문장·조회 질문 보내기, 버튼으로 확인, 평일 아침 알림, 자주 주문하는 품목 자동 초안, 관리자 [승인] 버튼)은 코드에 들어 있지만 배포에서는 꺼져 있다(`SLACK_ENABLED` 기본 `false`). 켜려면 슬랙 앱을 만들고 Render 환경 변수를 채운다. 값(토큰·비밀)은 이 문서와 저장소에 적지 않고 슬랙 화면과 Render 화면에만 입력한다.
 
 용어 한 줄 설명: **봇 토큰**은 앱이 슬랙에 메시지를 보낼 때 쓰는 열쇠, **Signing Secret**은 슬랙이 보낸 요청이 진짜인지 확인하는 비밀, **scope(권한)**는 봇이 할 수 있는 일의 목록, **Request URL**은 슬랙이 이벤트를 보내 줄 우리 서버 주소다.
 
@@ -72,7 +72,7 @@ DB 풀은 접속을 여러 요청이 재사용할 수 있게 보관하는 묶음
 | App Home | Messages Tab을 켜고 "Allow users to send Slash commands and messages from the messages tab"를 허용한다(사용자가 봇에게 DM을 보내려면 필요). |
 | Event Subscriptions → Enable Events, Request URL | `https://<Render 백엔드 주소>/api/v1/slack/events` (예: `https://scm-api.example.invalid/api/v1/slack/events`). |
 | Event Subscriptions → Subscribe to bot events | `message.im`(봇에게 온 DM). |
-| Interactivity & Shortcuts → Interactivity, Request URL | `https://<Render 백엔드 주소>/api/v1/slack/interactions` (발주 [확인]·[취소] 버튼용). |
+| Interactivity & Shortcuts → Interactivity, Request URL | `https://<Render 백엔드 주소>/api/v1/slack/interactions` (발주 [확인]·[취소] 버튼, 승인 대기 알림의 [승인] 버튼용). |
 
 주의:
 
@@ -88,6 +88,9 @@ DB 풀은 접속을 여러 요청이 재사용할 수 있게 보관하는 묶음
 | `SLACK_BOT_TOKEN` | OAuth & Permissions → Bot User OAuth Token | 봇이 메시지를 보낼 때 쓴다. |
 | `SLACK_SIGNING_SECRET` | Basic Information → App Credentials | 들어오는 요청의 서명 검증에 쓴다. 서명이 틀리면 401로 거절한다. |
 | `SLACK_APP_TOKEN` | Basic Information → App-Level Tokens | **배포에서는 넣지 않는다.** Socket Mode(개발용)에서만 쓴다. |
+| `INTERNAL_NOTIFY_TOKEN` | 해당 없음(직접 만든다) | 아침 알림 예약 실행(아래 5-1)이 내미는 공유 비밀. 32자 이상이어야 하고, 비었거나 짧으면 알림 경로가 닫힌다(404). 예) 내 PC에서 `openssl rand -hex 32`로 만든 64자. |
+
+알림 글의 "웹에서 보기" 링크는 `APP_BASE_URL`(위 환경 변수)을 앞에 붙여 만든다. 비어 있으면 링크 없이 화면 이름만 안내한다.
 
 챗봇 발주 문장 해석에는 LLM 설정(`LLM_ENABLED`, `CHAT_GUIDE_ENABLED`, `CHAT_ORDER_ENABLED` 등)도 필요하다. 이 항목들의 규칙과 비용 한도는 `CLAUDE.md`와 `backend/app/config.py`를 따르고, 슬랙 연결·도움말까지는 LLM 없이 동작한다.
 
@@ -108,6 +111,28 @@ DB 풀은 접속을 여러 요청이 재사용할 수 있게 보관하는 묶음
 3. 슬랙에서 봇에게 DM으로 `연결 123456`처럼 받은 코드를 보낸다(코드는 화면의 복사 문구를 쓴다). 연결됨 답이 오고 웹 화면이 "연결됨"으로 바뀌면 성공이다.
 4. DM으로 `도움말`을 보내 안내가 오는지 본다(서버가 직접 답하며 LLM을 쓰지 않는다).
 5. LLM과 챗봇 발주를 켠 환경이라면 발주 문장을 보내 요약과 [확인]·[취소] 버튼이 오는지 본다. [확인]을 누르기 전에는 발주서가 만들어지지 않는다.
+6. 아침 알림 예약 실행(아래)을 설정했다면 GitHub의 **Actions → slack-notify → Run workflow**로 한 번 수동 실행해 DM이 오는지 본다. 관리자로 연결했다면 승인 대기 알림의 [승인] 버튼을 눌러 확인 대화상자 → "승인했어요" 문구 → 웹 발주서가 "승인됨"인지 본다.
+
+### 5-1. 아침 알림 예약 실행 (GitHub Actions)
+
+Render Free에는 정해진 시각에 일을 시키는 기능(스케줄러)이 없다. 그래서 저장소의 `.github/workflows/slack-notify.yml`이 **평일(월~금) 한국 오전 9시**에 백엔드의 `POST /api/v1/internal/slack/notify`를 부른다. 한 번 불리면 슬랙을 연결한 사용자에게 아침 추천 요약, 납기 지난 발주, 승인 대기 발주(관리자만), 공급업체 회신을 DM으로 보낸다. 이때 자주 주문하는 품목(최근 90일 입고 완료 발주 3장 이상 + 오늘 추천 대상, 임시값)의 발주 초안(DRAFT)도 먼저 만든다. 초안만 만들고 승인·발송은 하지 않는다.
+
+설정 순서:
+
+1. 내 PC에서 32자 이상 무작위 값을 하나 만든다(예: `openssl rand -hex 32`). 이 값은 어디에도 적어 두지 않고 아래 두 곳에만 붙여 넣는다.
+2. Render 환경 변수 `INTERNAL_NOTIFY_TOKEN`에 그 값을 넣고 재배포한다.
+3. GitHub 저장소의 **Settings → Secrets and variables → Actions → New repository secret**에 두 개를 만든다.
+   - `SLACK_NOTIFY_TOKEN`: 1번 값(Render의 `INTERNAL_NOTIFY_TOKEN`과 똑같아야 한다)
+   - `BACKEND_URL`: Render 백엔드 주소, `https://`로 시작하고 끝에 `/` 없이(예: `https://scm-api.example.invalid`)
+4. 위 6단계처럼 Run workflow로 한 번 시험한다. 성공하면 실행 기록 끝에 보낸 건수(예: `{"data": {"SENT": 2}}`)가 보인다.
+
+알아 둘 것:
+
+- **같은 날 두 번 불려도 한 번만 보낸다.** 서버가 날짜·사용자별 기록(`idempotency_keys`)으로 막고, 자동 초안도 이미 초안에 든 품목은 다시 만들지 않는다. 그래서 수동 실행으로 시험해도 그날 아침 알림이 두 번 가지 않는다(대신 시험한 날 아침 알림은 이미 보낸 것으로 친다).
+- **시각이 늦거나 빠질 수 있다.** GitHub 예약 실행은 몰리는 시간대에 5~15분(드물게 더) 늦거나 건너뛸 수 있다. Render가 잠들어 있으면 첫 요청이 30~60초 걸리므로 작업이 30초 간격으로 5번까지 다시 시도한다.
+- **오류 뜻:** 404는 `INTERNAL_NOTIFY_TOKEN`이 비었거나 32자보다 짧음, 401은 두 곳의 토큰 값이 다름, 슬랙이 꺼져 있으면(`SLACK_ENABLED=false` 또는 `SLACK_TEAM_ID` 비어 있음) 아무것도 보내지 않고 결과가 `{"data": {}}`로 나온다.
+- **슬랙을 연결한 사람이 없는 회사**는 알림 대상이 아니라 자동 초안도 만들어지지 않는다.
+- **멈추는 법:** GitHub의 Actions → slack-notify → `...` → Disable workflow. 또는 Render의 `INTERNAL_NOTIFY_TOKEN`을 지우면 경로가 닫힌다(404).
 
 ### 6. 되돌리는 법
 
