@@ -1,4 +1,4 @@
-/* 디자인 토큰과 기본 모양. 규칙의 기준은 design-system/cloud-scm/MASTER.md ("Cloud SCM 조정" 절이 우선).
+/* 디자인 토큰과 기본 모양. 규칙의 기준은 design-system/scm-ax/MASTER.md ("SCM AX 조정" 절이 우선).
    화면 코드에는 색 값을 직접 쓰지 않고 여기 변수(var(--…))만 쓴다. 다크 모드는 지원하지 않는다. */
 :root {
   /* 색 */

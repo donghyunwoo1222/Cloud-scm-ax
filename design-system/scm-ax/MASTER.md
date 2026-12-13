@@ -6,14 +6,14 @@
 
 ---
 
-**Project:** Cloud SCM
+**Project:** SCM AX
 **Generated:** 2026-11-05 12:02:44
 **Category:** SaaS (General)
 **Design Dials:** Variance 2/10 (Centered / Minimal) | Motion 2/10 (Subtle) | Density 7/10 (Standard)
 
 ---
 
-## Cloud SCM 조정 (이 절이 아래 자동 생성 내용보다 우선)
+## SCM AX 조정 (이 절이 아래 자동 생성 내용보다 우선)
 
 자동 생성 결과 중 우리 제품(데스크톱 우선 업무 도구, 표 중심, 다크 모드 없음)과 맞지 않는 부분을 바로잡는다. 출처 표시: [DB] = 스킬 검색 결과, [기본값] = 검색 결과가 없어 일반 원칙으로 정한 것.
 

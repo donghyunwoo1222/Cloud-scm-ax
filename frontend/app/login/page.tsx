@@ -112,7 +112,7 @@ export default function LoginPage() {
       {/* 넓은 화면: 왼쪽 소개 + 오른쪽 카드 */}
       <section className="login-intro-pane" aria-label="서비스 소개">
         <div style={S.loginIntro}>
-          <p style={{ fontSize: "var(--text-lg)", fontWeight: 700 }}>Cloud SCM</p>
+          <p style={{ fontSize: "var(--text-lg)", fontWeight: 700 }}>SCM AX</p>
           {/* 서비스 이름 */}
           <h2 style={{ fontSize: 28, lineHeight: 1.3, margin: 0 }}>재고·입출고·발주를 한 화면에서</h2>
           {/* 한 줄 설명 */}
