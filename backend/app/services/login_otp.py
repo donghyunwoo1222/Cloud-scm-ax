@@ -145,7 +145,7 @@ def challenge_out(user: User, at: datetime, sent: bool) -> dict:
 def send_code_mail(email: str, code: str) -> None:
     """코드 메일 한 통. 응답 뒤(BackgroundTasks)에 보내고, 실패하면 예외 종류만 로그에 남긴다(코드·주소는 남기지 않는다)."""
     msg = EmailMessage()
-    msg["Subject"] = "[Cloud SCM] 관리자 로그인 인증코드"
+    msg["Subject"] = "[SCM AX] 관리자 로그인 인증코드"
     msg["From"] = po_mail.sender_address()
     msg["To"] = email
     msg.set_content(

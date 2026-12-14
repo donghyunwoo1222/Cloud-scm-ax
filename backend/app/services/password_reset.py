@@ -46,7 +46,7 @@ def issue_token(db: Session, email: str) -> tuple[str, str] | None:
 def send_reset_mail(email: str, token: str) -> None:
     """재설정 링크 메일 한 통을 보낸다. 실패해도 응답은 이미 나갔으니 로그만 남긴다(원문 오류·링크는 남기지 않는다)."""
     msg = EmailMessage()
-    msg["Subject"] = "[Cloud SCM] 비밀번호 재설정 안내"
+    msg["Subject"] = "[SCM AX] 비밀번호 재설정 안내"
     msg["From"] = po_mail.sender_address()  # 시스템 주소
     msg["To"] = email  # 요청한 이메일
     link = f"{settings.app_base_url.rstrip('/')}/reset-password?token={token}"  # 앞부분은 환경 변수

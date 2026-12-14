@@ -11,7 +11,7 @@ const notoSansKr = Noto_Sans_KR({
 });
 
 export const metadata: Metadata = {
-  title: "Cloud SCM + AX", // 브라우저 탭에 보이는 제목
+  title: "SCM AX", // 브라우저 탭에 보이는 제목
   description: "중소 유통업체용 재고·발주 관리", // 검색엔진 등에 보이는 설명
 };
 

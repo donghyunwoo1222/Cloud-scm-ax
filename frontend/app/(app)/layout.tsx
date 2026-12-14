@@ -51,7 +51,7 @@ function currentLabel(pathname: string) {
       if (isCurrent(pathname, item)) return item.label; // 예) /purchase-orders/3 → "발주"
     }
   }
-  return "Cloud SCM"; // 메뉴에 없는 주소
+  return "SCM AX"; // 메뉴에 없는 주소
 }
 
 // 앱바의 현재 화면 이름 (주소를 읽는 부분만 따로 떼어 Suspense 로 감쌀 수 있게 했다)
@@ -202,7 +202,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <MenuIcon />
               {/* 데스크톱 전용 햄버거: 누르면 메뉴를 접고 펼친다. 모바일에서는 숨기고 앱바 햄버거·드로어를 쓴다 */}
             </button>
-            <div className="sidebar-brand">Cloud SCM</div>
+            <div className="sidebar-brand">SCM AX</div>
             <button className="drawer-close" ref={closeButton} type="button" aria-label="메뉴 닫기" onClick={() => closeMenu(true)}>
               <MenuIcon close />
             </button>
@@ -234,7 +234,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
               <MenuIcon />
             </button>
             <span className="app-bar-title">
-              <Suspense fallback="Cloud SCM"><CurrentTitle /></Suspense>
+              <Suspense fallback="SCM AX"><CurrentTitle /></Suspense>
               {/* 주소를 읽는 부품은 Suspense 로 감싸야 Next.js 16 빌드가 된다 */}
             </span>
             <Suspense fallback={null}><TourButton /></Suspense>

@@ -1,5 +1,5 @@
 // 화면 공통 스타일 모음. 인라인 style 을 화면마다 따로 쓰지 않고 여기서 가져다 쓴다.
-// 색·간격·글자 크기는 globals.css 의 토큰(var(--…))만 쓴다. 규칙의 기준은 design-system/cloud-scm/MASTER.md.
+// 색·간격·글자 크기는 globals.css 의 토큰(var(--…))만 쓴다. 규칙의 기준은 design-system/scm-ax/MASTER.md.
 // 버튼·입력칸·표 칸·제목의 기본 모양은 globals.css 가 태그 단위로 입힌다(화면마다 style 을 달지 않아도 된다).
 import type { CSSProperties } from "react"; // 인라인 스타일 객체의 타입
 

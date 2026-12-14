@@ -38,7 +38,7 @@ def docs_urls(cfg) -> dict:
     return {}
 
 
-app = FastAPI(title="Cloud SCM + AX", **docs_urls(settings))  # 앱 시작점, 제목은 /docs API 문서에 표시된다
+app = FastAPI(title="SCM AX", **docs_urls(settings))  # 앱 시작점, 제목은 /docs API 문서에 표시된다
 register_error_handlers(app)  # 오류를 {"error": {...}} 모양으로 맞춘다
 warn_if_disabled()  # 시작할 때 ADMIN_OTP_ENABLED=false 면 경고 로그
 app.include_router(health.router, prefix="/api/v1")  # 기존 API 상태 확인
